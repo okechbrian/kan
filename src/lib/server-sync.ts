@@ -226,9 +226,14 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
     }
   }
   // Customer balances are projections of the append-only ledger, never LWW fields.
-  const balances = await tx.deniLedger.groupBy({ by: ["customer_id"], where: { shop_id: identity.shopId }, _sum: { amount: true } });
-  await tx.customer.updateMany({ where: { shop_id: identity.shopId }, data: { balance: 0 } });
-  for (const b of balances) await tx.customer.update({ where: { id: b.customer_id }, data: { balance: b._sum.amount ?? 0 } });
+  // A cash sale/catalogue edit must not lock every customer in the shop. Derive
+  // only affected projections from their full ledger, including idempotent replay.
+  const customerIds = Array.from(new Set<string>(mutations.filter((m) => m.table === "deni_ledger" || m.table === "customers").map((m) => m.table === "customers" ? m.row_id : m.payload.customer_id)));
+  if (customerIds.length) {
+    const balances = await tx.deniLedger.groupBy({ by: ["customer_id"], where: { shop_id: identity.shopId, customer_id: { in: customerIds } }, _sum: { amount: true } });
+    const totals = new Map(balances.map((b) => [b.customer_id, b._sum.amount ?? 0]));
+    for (const id of customerIds) await tx.customer.update({ where: { id }, data: { balance: totals.get(id) ?? 0 } });
+  }
   const touchedShifts = new Set<string>(changedSales.map((sale) => sale.shift_id));
   for (const m of mutations) {
     if (m.table === "shifts") touchedShifts.add(m.row_id);

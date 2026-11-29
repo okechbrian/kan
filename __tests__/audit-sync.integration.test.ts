@@ -11,6 +11,7 @@ import { join } from "node:path";
 // deletes only the generated IDs below. Normal unit/CI runs never touch a cloud DB.
 describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres sync roundtrip", () => {
   let prisma: PrismaClient;
+  const queryDurations: number[] = [];
   const id = (label: string) => `audit-${label}-${randomUUID()}`;
   const businessA=id("business-A"),businessB=id("business-B"),shopA=id("shop-A"),shopB=id("shop-B"),userA=id("owner-A"),userB=id("owner-B"),productA=id("product-A"),productB=id("product-B"),shiftA=id("shift-A"),customerA=id("customer-A");
   const tokenA=randomUUID(),tokenA2=randomUUID(),tokenB=randomUUID();
@@ -19,8 +20,26 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
   const sales: string[]=[];
   const now="2026-11-26T09:00:00.000Z";
   const mutation=(table:string,row_id:string,payload:unknown,op="insert")=>({id:id("event"),table,row_id,op,payload});
-  const push=async(mutations:unknown[],token=tokenA)=>POST(new Request("http://localhost/api/sync",{method:"POST",headers:{authorization:`Bearer ${token}`},body:JSON.stringify({mutations})}));
-  const pull=async(token=tokenA)=>GET(new Request("http://localhost/api/sync?since=2099-01-01T00:00:00Z",{headers:{authorization:`Bearer ${token}`}}));
+  const remote = process.env.KAN_SYNC_BASE_URL;
+  async function measured(label: string, request: () => Promise<Response>) {
+    const started = Date.now(), first = queryDurations.length;
+    const response = await request();
+    const body = await response.clone().json();
+    if (process.env.KAN_SYNC_PROFILE === "1" || response.status >= 500) {
+      const durations = queryDurations.slice(first);
+      // Never print SQL, parameters, tokens, or transaction payloads.
+      console.info(JSON.stringify({ sync: label, status: response.status, code: body.code, elapsedMs: Date.now() - started, ...(remote ? {transport:"http"} : {queries:durations.length,databaseMs:durations.reduce((a, b) => a + b, 0)}) }));
+    }
+    return response;
+  }
+  const push=async(mutations:unknown[],token=tokenA)=>measured("push",()=>{
+    const request=new Request(new URL("/api/sync",remote ?? "http://localhost"),{method:"POST",headers:{authorization:`Bearer ${token}`},body:JSON.stringify({mutations})});
+    return remote ? fetch(request) : POST(request);
+  });
+  const pull=async(token=tokenA)=>measured("pull",()=>{
+    const request=new Request(new URL("/api/sync?since=2099-01-01T00:00:00Z",remote ?? "http://localhost"),{headers:{authorization:`Bearer ${token}`}});
+    return remote ? fetch(request) : GET(request);
+  });
   function saleBatch(qty:number,credit=false) {
     const saleId=id("sale");sales.push(saleId);
     const sale={id:saleId,shop_id:shopA,shift_id:shiftA,user_id:userA,customer_id:credit?customerA:null,created_at:now,status:"completed",void_reason:"",total:qty*5000,note:"Isolated audit test"};
@@ -36,7 +55,10 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     connection.searchParams.set("pool_timeout", "20");
     connection.searchParams.set("connection_limit", "1");
     process.env.DATABASE_URL = connection.toString();
-    prisma=new PrismaClient();
+    const instrumented = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
+    instrumented.$on("query", (event) => queryDurations.push(event.duration));
+    prisma=instrumented;
+    await prisma.$connect();
     vi.spyOn(serverDatabase,"getServerDb").mockReturnValue(prisma);
     await prisma.$transaction(async(tx)=>{
       await tx.business.createMany({data:[{id:businessA,name:"Isolated Kan audit A"},{id:businessB,name:"Isolated Kan audit B"}]});
@@ -91,6 +113,28 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
   },180000);
   it("roundtrips credit, collection, void, and a later shift close",async()=>{
     const credit=saleBatch(1,true);
+    // Fail after the credit projection has actually been written. The enclosing
+    // real Postgres transaction must undo the sale, stock, ledger and balance.
+    if (!remote) {
+      const transaction = prisma.$transaction.bind(prisma);
+      vi.spyOn(prisma, "$transaction").mockImplementationOnce(((callback: any, options: any) => transaction(async (tx) => callback(new Proxy(tx, {
+        get(target, property) {
+          if (property !== "customer") return Reflect.get(target, property);
+          return { ...target.customer, update: async (args: any) => {
+            await target.customer.update(args);
+            throw Object.assign(new Error("Injected transaction interruption"), { code: "P2028" });
+          } };
+        },
+      })), options)) as typeof prisma.$transaction);
+      const failed=await push(credit.batch);
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).not.toHaveProperty("acknowledged");
+      expect(await prisma.sale.count({where:{id:credit.saleId}})).toBe(0);
+      expect(await prisma.stockMovement.count({where:{ref_id:credit.saleId}})).toBe(0);
+      expect(await prisma.deniLedger.count({where:{sale_id:credit.saleId}})).toBe(0);
+      expect((await prisma.customer.findUnique({where:{id:customerA}}))?.balance).toBe(0);
+    }
+    expect((await push(credit.batch)).status).toBe(200);
     expect((await push(credit.batch)).status).toBe(200);
     expect((await prisma.customer.findUnique({where:{id:customerA}}))?.balance).toBe(5000);
     const collection=[mutation("deni_ledger",id("collection"),{shop_id:shopA,customer_id:customerA,type:"collection",amount:-2000,sale_id:"",user_id:userA,created_at:now,note:"Audit"}),mutation("cash_movements",id("collection-cash"),{shop_id:shopA,shift_id:shiftA,type:"collection_cash",amount:2000,reason:"Audit",user_id:userA,created_at:now})];

@@ -4,6 +4,7 @@ import { seedDemoData } from "../src/lib/seed";
 import { addToOutbox, getSyncCursor, pullSync, pushOutbox } from "../src/lib/sync";
 import { GET, POST } from "../src/app/api/sync/route";
 import * as serverDatabase from "../src/lib/server-db";
+import { recordSale } from "../src/lib/sale";
 
 let storage: Map<string, string>;
 beforeEach(async () => {
@@ -34,6 +35,30 @@ describe("audit regression — durable client sync", () => {
     vi.stubGlobal("fetch",vi.fn(async () => {throw new Error("Offline");}));
     expect(await pushOutbox()).toEqual({pushed:0,failed:1});
     expect((await db.outbox.toArray())[0].synced_at).toBeNull();
+  });
+  it("keeps a credit sale intact after 503 and retries the same durable mutations", async () => {
+    vi.stubGlobal("navigator", {onLine:false});
+    await seedDemoData();
+    const shop=(await db.shops.toArray())[0], owner=(await db.users.toArray())[0], product=(await db.products.toArray())[0];
+    await db.shifts.add({id:"shift",shop_id:shop.id,user_id:owner.id,opened_at:new Date().toISOString(),closed_at:null,opening_float:50000,counted_cash:null,expected_cash:null,variance:null,status:"open"});
+    await db.customers.add({id:"customer",shop_id:shop.id,name:"Customer",phone:"",notes:"",balance:0,server_updated_at:new Date().toISOString()});
+    await db.outbox.clear();
+    await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,customerId:"customer",lines:[{productId:product.id,qty:1,unitPrice:5000}],tenders:[{method:"credit",amount:5000}]});
+    const pending=await db.outbox.toArray();
+    const requests:unknown[]=[];
+    vi.stubGlobal("fetch",vi.fn(async (_url:unknown, options:any) => {
+      const mutations=JSON.parse(options.body).mutations;
+      requests.push(mutations);
+      return requests.length===1 ? new Response(JSON.stringify({error:"temporarily unavailable"}),{status:503}) : new Response(JSON.stringify({protocol:2,acknowledged:mutations.map((m:any)=>m.id)}));
+    }));
+    expect(await pushOutbox()).toEqual({pushed:0,failed:pending.length});
+    expect(await db.outbox.toArray()).toEqual(pending);
+    expect(await pushOutbox()).toEqual({pushed:pending.length,failed:0});
+    expect(requests[1]).toEqual(requests[0]);
+    expect(await db.sales.count()).toBe(1);
+    expect(await db.deni_ledger.count()).toBe(1);
+    expect((await db.customers.get("customer"))?.balance).toBe(5000);
+    expect((await db.products.get(product.id))?.stock_qty).toBe(product.stock_qty-1);
   });
   it("preserves write order at equal timestamps and never splits a local transaction", async () => {
     const rows=Array.from({length:1002},(_,index)=>({id:`event-${String(1002-index).padStart(4,"0")}`,table:"customers",row_id:"customer",op:"update" as const,payload:JSON.stringify({id:"customer",name:`Edit ${index}`}),created_at:"2026-11-26T09:00:00Z",synced_at:null,sequence:index+1,batch_id:index<501?"first-transaction":"second-transaction"}));
@@ -93,7 +118,11 @@ function serverFixture() {
     update:vi.fn(async ({where,data}:any) => {const row={...records[table].get(where.id),...data};records[table].set(where.id,row);return row;}),
     updateMany:vi.fn(async ({where,data}:any) => {for(const [id,row] of Array.from(records[table])) if(matches(row,where)) records[table].set(id,{...row,...data});}),
   };
-  tx.deniLedger.groupBy = vi.fn(async () => []);
+  tx.deniLedger.groupBy = vi.fn(async ({where}:any) => {
+    const sums = new Map<string, number>();
+    for (const row of Array.from(records.deniLedger.values())) if (matches(row, where)) sums.set(row.customer_id, (sums.get(row.customer_id) ?? 0) + row.amount);
+    return Array.from(sums, ([customer_id, amount]) => ({customer_id, _sum: {amount}}));
+  });
   tx.device = {findUnique:vi.fn(async ({where}:any) => where.token === "shop-A-token" ? {shop_id:"shop-A",shop:records.shop.get("shop-A")} : null)};
   const prisma = {...tx,$disconnect:vi.fn(async () => {}),$transaction:vi.fn(async (callback:any) => {
     const before = structuredClone(records);
@@ -106,6 +135,29 @@ function serverFixture() {
 }
 
 describe("audit regression — server authorization and commit acknowledgements", () => {
+  it("leaves customer balances alone when a batch does not change credit", async () => {
+    const f = serverFixture();
+    f.records().customer.set("existing", {id:"existing",shop_id:"shop-A",balance:12000});
+    f.records().deniLedger.set("old",{id:"old",shop_id:"shop-A",customer_id:"existing",amount:12000});
+    expect((await POST(f.request([f.mutation("products","p",{shop_id:"shop-A",name:"Sugar",unit:"kg",selling_price:5000,buying_price:4000})]))).status).toBe(200);
+    expect(f.records().customer.get("existing").balance).toBe(12000);
+    expect(f.tx.deniLedger.groupBy).not.toHaveBeenCalled();
+    expect(f.tx.customer.updateMany).not.toHaveBeenCalled();
+  });
+  it("recomputes only touched customers from their full ledger, including replay and net-zero credit", async () => {
+    const f = serverFixture();
+    f.records().user.set("owner",{id:"owner",business_id:"business-A",shop_id:null,role:"owner",active:true});
+    f.records().customer.set("touched",{id:"touched",shop_id:"shop-A",balance:9000});
+    f.records().customer.set("untouched",{id:"untouched",shop_id:"shop-A",balance:7000});
+    f.records().deniLedger.set("unrelated",{id:"unrelated",shop_id:"shop-A",customer_id:"untouched",amount:7000});
+    f.records().deniLedger.set("old",{id:"old",shop_id:"shop-A",customer_id:"touched",amount:9000});
+    const m=f.mutation("deni_ledger","collection",{shop_id:"shop-A",customer_id:"touched",type:"collection",amount:-9000,sale_id:"",user_id:"owner",created_at:"2026-11-26T09:00:00Z",note:""});
+    for(let i=0;i<2;i++) expect((await POST(f.request([m]))).status).toBe(200);
+    expect(f.records().customer.get("touched").balance).toBe(0);
+    expect(f.records().customer.get("untouched").balance).toBe(7000);
+    expect(f.tx.deniLedger.groupBy).toHaveBeenCalledWith({by:["customer_id"],where:{shop_id:"shop-A",customer_id:{in:["touched"]}},_sum:{amount:true}});
+    expect(f.tx.customer.updateMany).not.toHaveBeenCalled();
+  });
   it("rejects cross-shop device/token creation and business mutations", async () => {
     const f = serverFixture();
     for(const table of ["devices","businesses","accounts","outbox"]) {

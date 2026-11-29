@@ -1,6 +1,6 @@
 # Kan — commerce platform for Ugandan shops
 
-**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 branch-to-till connection is active, one step at a time. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
+**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 branch-to-till connection and sync recovery are locally verified; finish its deployment gates in HANDOFF.md before advancing. Step 06 is next and not started. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
 Working brand: **Kan**. Folder name stays `SME Management System`.
 
 This folder is the **source of truth** for product, architecture and implementation. A builder agent works from these files, not from chat memory.
@@ -84,4 +84,4 @@ TLS/proxy note: `npm install` has failed with `ERR_SSL_CIPHER_OPERATION_FAILED` 
 
 ## Next step
 
-Follow HANDOFF.md and D54/D55: owner onboarding is deployed; account recovery is active, with real Resend delivery still requiring provider configuration and a controlled inbox. Deferred reference work remains tracked; production smoke checks do not establish two-device field sign-off.
+Follow HANDOFF.md and D56. Step 05 pairing and sync recovery have local/Neon evidence; require the current commit’s CI, Vercel READY and live-sync acceptance before Step 06 staff lifecycle. Resend live delivery remains deferred. Deferred reference work stays tracked; automated multi-token checks do not establish physical two-device field sign-off.
