@@ -1,72 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { db } from "../../../lib/db";
+import { UNITS } from "../../../lib/commerce/catalogue";
+import { saveCatalogueProduct } from "../../../lib/commerce/catalogue-service";
 import { getCurrentUser } from "../../../lib/session";
-import { generateId } from "../../../lib/uuid";
-
-const UNITS = ["pc", "kg", "g", "l", "ml", "packet", "dozen", "sachet"];
 
 export default function NewProductPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("pc");
-  const [sellingPrice, setSellingPrice] = useState(0);
-  const [buyingPrice, setBuyingPrice] = useState(0);
-  const [openingStock, setOpeningStock] = useState(0);
+  const [sellingPrice, setSellingPrice] = useState("0");
+  const [buyingPrice, setBuyingPrice] = useState("0");
+  const [openingStock, setOpeningStock] = useState("0");
   const [isFastMover, setIsFastMover] = useState(false);
+  const busy = useRef(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
 
   const handleSave = async () => {
     const user = await getCurrentUser();
-    if (!user || saving) return;
+    if (!user || busy.current) return;
     if (user.role !== "owner" && user.role !== "manager") return;
-    if (!name.trim()) return;
-    if (!Number.isInteger(sellingPrice) || sellingPrice < 0) return;
-    if (!Number.isInteger(buyingPrice) || buyingPrice < 0) return;
-    if (!Number.isInteger(openingStock) || openingStock < 0) return;
-
+    busy.current = true;
     setSaving(true);
     try {
-      const id = generateId();
-      const now = new Date().toISOString();
-
-      await db.transaction(
-        "rw",
-        [db.products, db.stock_movements],
-        async () => {
-          await db.products.add({
-            id,
-            shop_id: user.shopId,
-            name: name.trim(),
-            unit,
-            sku_code: "",
-            selling_price: sellingPrice,
-            buying_price: buyingPrice,
-            stock_qty: openingStock,
-            is_fast_mover: isFastMover,
-            photo_url: "",
-            active: true,
-            server_updated_at: new Date().toISOString(),
-          });
-
-          if (openingStock > 0) {
-            await db.stock_movements.add({
-              id: generateId(),
-              shop_id: user.shopId,
-              product_id: id,
-              type: "receive",
-              qty_delta: openingStock,
-              reason: "Opening stock",
-              user_id: user.userId,
-              created_at: now,
-              ref_id: "",
-            });
-          }
-        }
-      );
+      if (![sellingPrice,buyingPrice,openingStock].every(value=>/^\d+$/.test(value))) throw new Error("Prices and opening stock must be whole numbers");
+      await saveCatalogueProduct({shopId:user.shopId,input:{name,unit,sellingPrice:Number(sellingPrice),buyingPrice:Number(buyingPrice),fastMover:isFastMover},openingQty:Number(openingStock)});
 
       setToast("Product added");
       setTimeout(() => setToast(""), 2000);
@@ -75,6 +35,7 @@ export default function NewProductPage() {
       setToast(err instanceof Error ? err.message : "Failed");
       setTimeout(() => setToast(""), 2500);
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   };
@@ -97,10 +58,10 @@ export default function NewProductPage() {
 
       <div className="space-y-4 p-4">
         <div>
-          <label className="mb-1 block text-sm font-semibold text-kan-navy">
+          <label htmlFor="catalogue-stock-name" className="mb-1 block text-sm font-semibold text-kan-navy">
             Name *
           </label>
-          <input
+          <input id="catalogue-stock-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -119,7 +80,7 @@ export default function NewProductPage() {
                 type="button"
                 key={u}
                 onClick={() => setUnit(u)}
-                className={`rounded-xl border px-3 py-1.5 text-sm font-bold ${
+                className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-sm font-bold ${
                   unit === u
                     ? "border-kan-navy bg-kan-navy text-kan-white"
                     : "border-kan-navy/20 bg-white text-kan-navy"
@@ -133,49 +94,40 @@ export default function NewProductPage() {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-sm font-semibold text-kan-navy">
+            <label htmlFor="catalogue-stock-selling" className="mb-1 block text-sm font-semibold text-kan-navy">
               Selling price (UGX) *
             </label>
-            <input
+            <input id="catalogue-stock-selling"
               type="text"
               inputMode="numeric"
               value={sellingPrice}
-              onChange={(e) => {
-                const raw = e.target.value.replace(/[^0-9]/g, "");
-                setSellingPrice(parseInt(raw, 10) || 0);
-              }}
+              onChange={(e) => setSellingPrice(e.target.value)}
               className="ugx-amount w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-2.5 font-bold text-kan-navy outline-none focus:border-kan-navy"
             />
           </div>
           <div>
-            <label className="mb-1 block text-sm font-semibold text-kan-navy">
+            <label htmlFor="catalogue-stock-buying" className="mb-1 block text-sm font-semibold text-kan-navy">
               Buying price (UGX)
             </label>
-            <input
+            <input id="catalogue-stock-buying"
               type="text"
               inputMode="numeric"
               value={buyingPrice}
-              onChange={(e) => {
-                const raw = e.target.value.replace(/[^0-9]/g, "");
-                setBuyingPrice(parseInt(raw, 10) || 0);
-              }}
+              onChange={(e) => setBuyingPrice(e.target.value)}
               className="ugx-amount w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-2.5 font-bold text-kan-navy outline-none focus:border-kan-navy"
             />
           </div>
         </div>
 
         <div>
-          <label className="mb-1 block text-sm font-semibold text-kan-navy">
+          <label htmlFor="catalogue-stock-opening" className="mb-1 block text-sm font-semibold text-kan-navy">
             Opening stock
           </label>
-          <input
+          <input id="catalogue-stock-opening"
             type="text"
             inputMode="numeric"
             value={openingStock}
-            onChange={(e) => {
-              const raw = e.target.value.replace(/[^0-9]/g, "");
-              setOpeningStock(parseInt(raw, 10) || 0);
-            }}
+            onChange={(e) => setOpeningStock(e.target.value)}
             className="ugx-amount w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-2.5 font-bold text-kan-navy outline-none focus:border-kan-navy"
           />
         </div>
@@ -198,7 +150,7 @@ export default function NewProductPage() {
         <button
           type="button"
           onClick={handleSave}
-          disabled={!name.trim() || !Number.isInteger(sellingPrice) || saving}
+          disabled={!name.trim() || saving}
           className="min-h-[48px] w-full rounded-xl bg-kan-navy py-3 text-base font-bold text-kan-white disabled:bg-kan-navy/25"
         >
           {saving ? "Saving..." : "Add product"}
