@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { db } from "../../lib/db";
+import { db, type User } from "../../lib/db";
 import { verifyPin, shopIdForUser } from "../../lib/pin";
 import { setSession, clearSession } from "../../lib/session";
 import { Numpad } from "../../components/Numpad";
@@ -20,8 +20,11 @@ export default function PinPage() {
   const [lockedUntil, setLockedUntil] = useState(0);
   const [loading, setLoading] = useState(true);
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [users, setUsers] = useState<User[]>([]);
+  const [selected, setSelected] = useState("");
 
   useEffect(() => {
+    clearSession();
     async function load() {
       const shops = await db.shops.toArray();
       if (shops.length === 0) {
@@ -29,9 +32,14 @@ export default function PinPage() {
         return;
       }
       setShopName(shops[0].name);
+      const available = (await db.users.toArray()).filter((u) => u.active && (u.role === "owner" ? u.business_id === shops[0].business_id : u.shop_id === shops[0].id));
+      setUsers(available);
+      setSelected((id) => available.some((u) => u.id === id) ? id : available.length === 1 ? available[0].id : "");
       setLoading(false);
     }
-    load();
+    void load();
+    window.addEventListener("kan-books", load);
+    return () => window.removeEventListener("kan-books", load);
   }, [router]);
 
   useEffect(() => {
@@ -64,8 +72,9 @@ export default function PinPage() {
     if (lockedUntil > 0) return;
     if (value.length < 4 || value.length > 6) return;
 
-    const users = await db.users.filter((u) => u.active).toArray();
-    for (const user of users) {
+    if (!selected) { setError("Choose your name before entering your PIN."); setPin(""); return; }
+    const current = await db.users.get(selected);
+    for (const user of current?.active ? [current] : []) {
       if (await verifyPin(value, user.pin_hash)) {
         const shopId = await shopIdForUser(user);
         if (!shopId) {
@@ -73,10 +82,11 @@ export default function PinPage() {
           setError("No shop on this device.");
           return;
         }
-        await setSession(user.id, shopId);
+        await setSession(user.id, shopId, value);
         const openShift = await db.shifts
           .where("[shop_id+status]")
           .equals([shopId, "open"])
+          .filter((shift) => user.role === "owner" || shift.user_id === user.id)
           .first();
         if (openShift) {
           router.push("/sell");
@@ -138,10 +148,11 @@ export default function PinPage() {
           className="mx-auto mb-3 h-8 w-auto min-w-[80px]"
         />
         <h1 className="text-xl font-bold">{shopName}</h1>
-        <p className="mt-1 text-sm text-kan-white/75">Enter attendant or owner PIN</p>
+        <p className="mt-1 text-sm text-kan-white/75">Choose your name and enter your PIN</p>
       </div>
 
       <div className="mx-auto flex w-full max-w-xs flex-1 flex-col justify-center p-4">
+        {users.length > 1 ? <label className="mb-4 font-semibold">Till user<select aria-label="Till user" className="input mt-2 min-h-[44px] w-full" value={selected} onChange={(event) => {setSelected(event.target.value);setPin("");setError("");}}><option value="">Choose your name</option>{users.map((user) => <option key={user.id} value={user.id}>{user.name} ({user.role})</option>)}</select></label> : null}
         <div className="mb-5 flex justify-center gap-2">
           {Array.from({ length: 6 }).map((_, i) => (
             <div

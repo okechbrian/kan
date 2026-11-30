@@ -24,7 +24,7 @@ export interface User {
   business_id: string;
   shop_id: string | null;
   name: string;
-  role: "owner" | "attendant";
+  role: "owner" | "manager" | "attendant";
   pin_hash: string;
   active: boolean;
   server_updated_at: string;
@@ -187,6 +187,7 @@ export interface OutboxItem {
   synced_at: string | null;
   sequence?: number;
   batch_id?: string;
+  actor_id?: string;
 }
 
 export interface ExpenseRecord {

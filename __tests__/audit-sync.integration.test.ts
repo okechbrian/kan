@@ -6,6 +6,7 @@ import * as serverDatabase from "../src/lib/server-db";
 import { writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hashPin } from "../src/lib/pin";
 
 // Opt in explicitly: this creates isolated records in the configured database and
 // deletes only the generated IDs below. Normal unit/CI runs never touch a cloud DB.
@@ -33,7 +34,7 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     return response;
   }
   const push=async(mutations:unknown[],token=tokenA)=>measured("push",()=>{
-    const request=new Request(new URL("/api/sync",remote ?? "http://localhost"),{method:"POST",headers:{authorization:`Bearer ${token}`},body:JSON.stringify({mutations})});
+    const request=new Request(new URL("/api/sync",remote ?? "http://localhost"),{method:"POST",headers:{authorization:`Bearer ${token}`,...(remote?{origin:new URL(remote).origin}:{})},body:JSON.stringify({mutations,actor:{id:userA,pin:"5678"}})});
     return remote ? fetch(request) : POST(request);
   });
   const pull=async(token=tokenA)=>measured("pull",()=>{
@@ -54,16 +55,18 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     connection.searchParams.set("connect_timeout", "20");
     connection.searchParams.set("pool_timeout", "20");
     connection.searchParams.set("connection_limit", "1");
+    connection.searchParams.set("socket_timeout", "15");
     process.env.DATABASE_URL = connection.toString();
     const instrumented = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
     instrumented.$on("query", (event) => queryDurations.push(event.duration));
     prisma=instrumented;
     await prisma.$connect();
+    const pinHash=await hashPin("5678");
     vi.spyOn(serverDatabase,"getServerDb").mockReturnValue(prisma);
     await prisma.$transaction(async(tx)=>{
       await tx.business.createMany({data:[{id:businessA,name:"Isolated Kan audit A"},{id:businessB,name:"Isolated Kan audit B"}]});
       await tx.shop.createMany({data:[{id:shopA,business_id:businessA,name:"Audit A",shop_code:id("code-A")},{id:shopB,business_id:businessB,name:"Audit B",shop_code:id("code-B")}]});
-      await tx.user.createMany({data:[{id:userA,business_id:businessA,shop_id:null,name:"Audit owner A",role:"owner",pin_hash:"not-a-real-pin"},{id:userB,business_id:businessB,shop_id:null,name:"Audit owner B",role:"owner",pin_hash:"not-a-real-pin"}]});
+      await tx.user.createMany({data:[{id:userA,business_id:businessA,shop_id:null,name:"Audit owner A",role:"owner",pin_hash:pinHash},{id:userB,business_id:businessB,shop_id:null,name:"Audit owner B",role:"owner",pin_hash:pinHash}]});
       await tx.device.createMany({data:[{id:id("device-A"),shop_id:shopA,token:tokenA,name:"Audit A"},{id:id("device-A2"),shop_id:shopA,token:tokenA2,name:"Audit A2"},{id:id("device-B"),shop_id:shopB,token:tokenB,name:"Audit B"}]});
       await tx.product.createMany({data:[{id:productA,shop_id:shopA,name:"Audit sugar",unit:"pc",selling_price:5000,buying_price:4000},{id:productB,shop_id:shopB,name:"Audit soap",unit:"pc",selling_price:3500,buying_price:2500}]});
       await tx.stockMovement.createMany({data:[{id:id("opening-A"),shop_id:shopA,product_id:productA,type:"receive",qty_delta:20,user_id:userA},{id:id("opening-B"),shop_id:shopB,product_id:productB,type:"receive",qty_delta:10,user_id:userB}]});
@@ -79,6 +82,7 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     const shops=[shopA,shopB],businesses=[businessA,businessB];
     try{
       await prisma.$transaction(async(tx)=>{
+        await tx.auditEvent.deleteMany({where:{business_id:{in:businesses}}});
         await tx.saleLine.deleteMany({where:{sale_id:{in:sales}}});
         await tx.tender.deleteMany({where:{sale_id:{in:sales}}});
         await tx.stockMovement.deleteMany({where:{shop_id:{in:shops}}});

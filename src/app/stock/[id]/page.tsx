@@ -34,7 +34,7 @@ export default function ProductDetailPage() {
         router.replace("/pin");
         return;
       }
-      setIsOwner(user.role === "owner");
+      setIsOwner(user.role === "owner" || user.role === "manager");
       const p = await db.products.get(productId);
       if (!p || p.shop_id !== user.shopId) {
         router.replace("/stock");
@@ -54,6 +54,9 @@ export default function ProductDetailPage() {
 
   const handleSave = async () => {
     if (!product || saving) return;
+    const actor = await getCurrentUser();
+    if (!actor || !["owner", "manager"].includes(actor.role) || actor.shopId !== product.shop_id) return;
+    if (![sellingPrice,buyingPrice].every((amount)=>Number.isSafeInteger(amount)&&amount>=0)) return;
     if (!name.trim()) return;
 
     setSaving(true);

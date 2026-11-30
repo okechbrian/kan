@@ -2,6 +2,9 @@ import Dexie from "dexie";
 import { db } from "./db";
 import { generateId } from "./uuid";
 import { SYNC_TABLES, SYNC_TABLE_SET, REMOTE_TRANSACTION } from "./sync-tables";
+import { getSyncProof, rejectSyncProof, syncProofRejected } from "./sync-proof";
+import { clearSession, getSession } from "./session";
+import { hasPermission } from "./platform/access";
 
 const DEVICE_TOKEN_KEY = "duuka_device_token";
 const SYNC_CURSOR_KEY = "duuka_sync_cursor";
@@ -56,16 +59,35 @@ export async function pushOutbox(): Promise<{ pushed: number; failed: number }> 
     groups.get(key)!.push(item);
   }
   const pending: typeof eligible = [];
+  const proof = getSyncProof();
+  if (!proof) return { pushed: 0, failed: eligible.length };
+  const actor = await db.users.get(proof.id);
+  let blocked = 0;
   for (const group of Array.from(groups.values())) {
+    if (actor && actor.role !== "owner") {
+      let allowed = true;
+      for (const item of group) {
+        const row = JSON.parse(item.payload);
+        if ((item.actor_id && item.actor_id !== actor.id) || (row.user_id && row.user_id !== actor.id) ||
+            ["users", "shops", "expenses"].includes(item.table) ||
+            (item.table === "products" && !hasPermission(actor.role, "manage_products")) ||
+            (["warehouses", "batches"].includes(item.table) && !hasPermission(actor.role, "manage_stock")) ||
+            (item.table === "stock_movements" && row.type !== "sale" && !hasPermission(actor.role, "manage_stock")) ||
+            (["sale_lines", "tenders"].includes(item.table) && (await db.sales.get(row.sale_id))?.user_id !== actor.id)) allowed = false;
+      }
+      if (!allowed) { blocked += group.length; continue; }
+    }
     if (pending.length && pending.length + group.length > 1000) break;
     pending.push(...group);
   }
-  if (!pending.length) return { pushed: 0, failed: 0 };
+  if (!pending.length) return { pushed: 0, failed: blocked };
   try {
     const res = await fetch("/api/sync", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ mutations: pending.map((item) => ({ id: item.id, table: item.table, row_id: item.row_id, op: item.op, payload: JSON.parse(item.payload) })) }),
+      cache: "no-store",
+      body: JSON.stringify({ actor: { id: proof.id, pin: proof.pin }, mutations: pending.map((item) => ({ id: item.id, table: item.table, row_id: item.row_id, op: item.op, payload: JSON.parse(item.payload) })) }),
     });
+    if (res.status === 401) rejectSyncProof();
     if (!res.ok) return { pushed: 0, failed: pending.length };
     const body = await res.json();
     if (body.protocol !== 2 || !Array.isArray(body.acknowledged)) return { pushed: 0, failed: pending.length };
@@ -75,7 +97,7 @@ export async function pushOutbox(): Promise<{ pushed: number; failed: number }> 
       const syncedAt = new Date().toISOString();
       await db.outbox.bulkPut(acknowledged.map((item) => ({ ...item, synced_at: syncedAt })));
     });
-    return { pushed: acknowledged.length, failed: pending.length - acknowledged.length };
+    return { pushed: acknowledged.length, failed: pending.length - acknowledged.length + blocked };
   } catch { return { pushed: 0, failed: pending.length }; }
 }
 
@@ -90,6 +112,8 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
     const expectedShop = await boundShopId();
     if (expectedShop && expectedShop !== shopId) throw new Error("Wrong shop snapshot");
     let pulled = 0;
+    let changedSession = false;
+    const session = getSession();
     await db.transaction("rw", [...SYNC_TABLES.map((name) => db.table(name)), db.outbox], async () => {
       (Dexie.currentTransaction as unknown as Record<string, unknown>)[REMOTE_TRANSACTION] = true;
       const pending = await db.outbox.filter((item) => item.synced_at === null).toArray();
@@ -99,8 +123,11 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
         for (const row of values) {
           if (!row || typeof row.id !== "string") throw new Error("Invalid row");
           if (name === "shops" ? row.id !== shopId : !["users", "sale_lines", "tenders"].includes(name) && row.shop_id !== shopId) throw new Error("Wrong shop row");
-          if (localKeys.has(`${name}:${row.id}`)) continue;
+          // Revocation/PIN state is authoritative even if an older client queued
+          // a user edit. Keep that intent in the outbox, never revive its access.
+          if (name !== "users" && localKeys.has(`${name}:${row.id}`)) continue;
           const existing = await db.table(name).get(row.id);
+          if (name === "users" && session?.userId === row.id && existing && ["pin_hash", "active", "role", "shop_id"].some((key) => row[key] !== existing[key])) changedSession = true;
           const incoming = { ...row };
           if (name === "products") delete incoming.stock_qty;
           if (name === "batches" && typeof incoming.expiry_date === "string") incoming.expiry_date = incoming.expiry_date.slice(0, 10);
@@ -117,6 +144,8 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
     // Advance only after every row and projection committed successfully.
     setSyncCursor(new_cursor);
     bindDeviceShop(shopId);
+    if (changedSession) clearSession();
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("kan-books"));
     return { pulled, cursor: new_cursor };
   } catch { return null; }
 }
@@ -126,7 +155,7 @@ export function syncNow(): Promise<{ pushed: number; pulled: number; failed: num
   running = (async () => {
     if (!isOnline()) return { pushed: 0, pulled: 0, failed: 0 };
     const result = await pushOutbox();
-    const pull = result.failed ? null : await pullSync();
+    const pull = result.failed && getSyncProof() && !syncProofRejected() ? null : await pullSync();
     return { ...result, pulled: pull?.pulled ?? 0, failed: result.failed || (getDeviceToken() && !pull ? 1 : 0) };
   })().finally(() => { running = null; });
   return running;

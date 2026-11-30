@@ -1,7 +1,19 @@
 import { db } from "./db";
 import { generateId } from "./uuid";
-import { requireOwner, requireOpenShift, getSession } from "./session";
+import { requireOwner, requireOpenShift, requireShopUser, getSession } from "./session";
 import { syncNow } from "./sync";
+
+export async function openTillShift(opts: {shopId:string;userId:string;openingFloat:number}) {
+  if (!Number.isSafeInteger(opts.openingFloat) || opts.openingFloat < 0) throw new Error("Opening float must be a whole number");
+  return db.transaction("rw",db.shifts,db.users,db.shops,async()=>{
+    await requireShopUser(opts.userId,opts.shopId);
+    const existing=await db.shifts.where("[shop_id+status]").equals([opts.shopId,"open"]).filter((s)=>s.user_id===opts.userId).first();
+    if(existing)return existing.id;
+    const id=generateId();
+    await db.shifts.add({id,shop_id:opts.shopId,user_id:opts.userId,opened_at:new Date().toISOString(),closed_at:null,opening_float:opts.openingFloat,counted_cash:null,expected_cash:null,variance:null,status:"open"});
+    return id;
+  });
+}
 
 export async function recordDraw(opts: {
   shopId: string;

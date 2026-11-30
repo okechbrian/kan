@@ -32,7 +32,7 @@ function ReceiveInner() {
         router.replace("/pin");
         return;
       }
-      if (user.role !== "owner") {
+      if (user.role !== "owner" && user.role !== "manager") {
         router.replace("/stock");
         return;
       }

@@ -1,6 +1,6 @@
 import { db } from "./db";
 import { generateId } from "./uuid";
-import { requireOwner } from "./session";
+import { requireTillPermission } from "./session";
 import { syncNow } from "./sync";
 
 export type ReceiveLineInput = {
@@ -16,7 +16,7 @@ export async function receiveStock(opts: {
   supplier?: string;
 }): Promise<{ receiveId: string }> {
   const { shopId, userId, lines, supplier } = opts;
-  await requireOwner(userId, shopId);
+  await requireTillPermission(userId, shopId, "manage_stock");
 
   if (lines.length === 0) {
     throw new Error("Add at least one product");
@@ -73,7 +73,7 @@ export async function adjustStock(opts: {
   reason: string;
 }): Promise<void> {
   const { shopId, userId, productId, countedQty, reason } = opts;
-  await requireOwner(userId, shopId);
+  await requireTillPermission(userId, shopId, "manage_stock");
 
   if (!Number.isSafeInteger(countedQty) || countedQty < 0) {
     throw new Error("Counted quantity must be a whole number");

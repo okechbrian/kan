@@ -1,6 +1,6 @@
 "use client";
 
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
+import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
@@ -21,7 +21,7 @@ export function CustomersPanel() {
   const [feedback, setFeedback] = useState("");
 
   async function load() {
-    const [shops, rows] = await Promise.all([ownerRows(db.shops), ownerRows(db.customers)]);
+    const [shops, rows] = await Promise.all([ownerRows(db.shops, false, "manage_customers"), ownerRows(db.customers, false, "manage_customers")]);
     setShopId(shops[0]?.id ?? "default-shop");
     setCustomers(rows.sort((a, b) => b.balance - a.balance));
   }
@@ -32,7 +32,7 @@ export function CustomersPanel() {
 
   async function handleAdd(event: FormEvent) {
     event.preventDefault();
-    await ownerContext(shopId);
+    await permissionContext("manage_customers",shopId);
     setFeedback("");
     if (!name.trim()) {
       setFeedback("Customer name is required.");

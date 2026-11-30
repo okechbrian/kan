@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { db } from "../../../lib/db";
-import { getSession } from "../../../lib/session";
-import { generateId } from "../../../lib/uuid";
+import { getCurrentUser } from "../../../lib/session";
+import { openTillShift } from "../../../lib/till";
 import { ugx } from "../../../lib/money";
 import { KanLogo } from "../../../components/brand/KanLogo";
 
@@ -17,7 +17,7 @@ export default function ShiftOpenPage() {
   const parsed = parseInt(float.replace(/[^0-9]/g, ""), 10) || 0;
 
   const handleOpen = async () => {
-    const session = getSession();
+    const session = await getCurrentUser();
     if (!session) {
       router.push("/pin");
       return;
@@ -27,19 +27,7 @@ export default function ShiftOpenPage() {
     setError("");
 
     try {
-      const shiftId = generateId();
-      await db.shifts.add({
-        id: shiftId,
-        shop_id: session.shopId,
-        user_id: session.userId,
-        opened_at: new Date().toISOString(),
-        closed_at: null,
-        opening_float: parsed,
-        counted_cash: null,
-        expected_cash: null,
-        variance: null,
-        status: "open",
-      });
+      await openTillShift({shopId:session.shopId,userId:session.userId,openingFloat:parsed});
       router.push("/sell");
     } catch {
       setError("Failed to open shift");

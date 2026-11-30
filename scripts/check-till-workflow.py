@@ -65,7 +65,9 @@ with sync_playwright() as p:
     page.reload(wait_until="networkidle")
     for route in ["/sell", "/app/expenses", "/shift/close", "/app/orders", "/app/reports", "/app/products", "/pin"]:
         go(route)
-    go("/sell")
+    for digit in "5678":
+        page.get_by_role("button", name=digit, exact=True).click()
+    page.wait_for_url("**/sell")
     context.set_offline(True)
     page.get_by_role("button", name=re.compile("Audit Sugar")).first.click()
     page.get_by_role("button", name="Increase Audit Sugar", exact=True).click()

@@ -131,6 +131,7 @@ Do not allow free-typed units in v1. Conversion (sell 500g from a 1kg bag) is **
 | Role | Can do |
 |---|---|
 | Attendant | Bound to **one shop**. Open shift, sell, collect deni, view own shift totals. Cannot change buying prices, cannot see full profit, cannot delete sales, cannot see other shops |
+| Manager | Bound to one shop. Sell/collect and manage stock, products, customer contacts and branch reports under the existing platform grants. Close own shifts. Cannot administer staff, change billing/settings, draw cash, enter expenses or void sales. |
 | Owner | Business-level. Everything attendants can **in any shop they pick**, plus products, prices, receiving, adjustments, draws, expenses, all reports, user PINs, close any shift, void a sale, add shops |
 
 v1: one **business**, many **shops**, many users. Each user has a PIN (4–6 digits). A till device is paired to exactly one shop.
@@ -162,7 +163,7 @@ Shop
   id, business_id, name, shop_code, momo_number, currency=UGX, active
 
 User
-  id, business_id, shop_id (null for owner), name, role (owner|attendant), pin_hash, active
+  id, business_id, shop_id (null for owner), name, role (owner|manager|attendant), pin_hash, active
 
 Device
   id, shop_id, token_hash, label, last_seen_at
@@ -246,3 +247,13 @@ If a workflow still needs a second notebook, v1 has failed.
 - E-commerce
 - Customer loyalty points
 - Barcode as the only way to sell (search + fast-mover grid is enough; barcode optional later)
+
+## Step 06 PIN lifecycle and server authorization
+
+Managers and attendants are native branch-bound PIN users, not email accounts. The owner alone creates/edits/disables/resets them. A paired till changes staff online through `/api/till/staff`, with current owner PIN, an exact active-employee quota and an optimistic server revision. Enable requires a different new PIN; owner records cannot be demoted/disabled through staff management. Staff creation retries reuse an ID. Standalone local users keep working offline with the same owner-only checks and real shop/business IDs.
+
+Offline users choose their name before entering 4–6 digits, avoiding ambiguous PIN prefixes. PINs stay only in page memory for network proof; reload requires unlocking before upload. No raw PIN belongs in browser storage, backup, outbox, audit or responses. Device tokens authorize scoped book replication on a trusted till, including cached PIN verifiers; they do not alone authorize writes. Every push verifies an active, correct-branch actor’s current PIN and role in the committing transaction. Persistent failed attempts lock that device for thirty seconds after five denials. Employees cannot forge owner attribution, mutate another user’s sale/shift, or disguise a stock adjustment/credit entry as an unbalanced sale. Existing money and negative-stock rules remain unchanged.
+
+Remote disable/reset is immediate for server writes and local only after refresh; offline tills retain their cached access until then. Rejected pending work is kept for owner review, never discarded. Owners may close a disabled worker’s shift. Employee PIN login signs out lingering cloud-owner sessions online (or on reconnection); manager/attendant native sessions cannot open owner cloud billing/workspace screens. Explicit owner email sign-in clears the native PIN session and never unlocks till books by itself.
+
+Step 06 compatibility: owner-only staff management lists older non-owner email logins and can disable them, revoking sessions and freeing their quota slot; owner accounts are protected. Paired access rows always refresh from the authoritative server even if an older client queued a differing user edit. That old intent stays in the outbox without acknowledgement, rather than reviving access. Switching users in another tab discards the old in-memory proof and refreshes native till views.

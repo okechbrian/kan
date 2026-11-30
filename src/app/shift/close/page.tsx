@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { db } from "../../../lib/db";
-import { getSession } from "../../../lib/session";
+import { getCurrentUser } from "../../../lib/session";
 import { ugx } from "../../../lib/money";
 import { closeShift, shiftCashBreakdown } from "../../../lib/till";
 import { KanLogo } from "../../../components/brand/KanLogo";
@@ -30,7 +30,7 @@ export default function CloseTillPage() {
 
   useEffect(() => {
     async function load() {
-      const session = getSession();
+      const session = await getCurrentUser();
       if (!session) {
         router.replace("/pin");
         return;
@@ -38,6 +38,7 @@ export default function CloseTillPage() {
       const openShift = await db.shifts
         .where("[shop_id+status]")
         .equals([session.shopId, "open"])
+        .filter((shift) => session.role === "owner" || shift.user_id === session.userId)
         .first();
       if (!openShift) {
         router.replace("/shift/open");

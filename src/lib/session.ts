@@ -1,4 +1,6 @@
 import { db, type User } from "./db";
+import { setSyncProof, signOutCloudOwner } from "./sync-proof";
+import { hasPermission, type Permission } from "./platform/access";
 
 const USER_KEY = "duuka_user_id";
 const SHOP_KEY = "duuka_shop_id";
@@ -22,7 +24,7 @@ export async function getCurrentUser(): Promise<{
   if (!session) return null;
   const user = await db.users.get(session.userId);
   const shop = await db.shops.get(session.shopId);
-  if (!user || !user.active || !shop?.active || user.business_id !== shop.business_id ||
+  if (!user || !user.active || !["owner", "manager", "attendant"].includes(user.role) || !shop?.active || user.business_id !== shop.business_id ||
       (user.role !== "owner" && user.shop_id !== shop.id)) return null;
   return {
     userId: session.userId,
@@ -40,9 +42,15 @@ export async function requireOwner(userId: string, shopId?: string): Promise<voi
   if (shopId) await requireShopUser(userId, shopId);
 }
 
+export async function requireTillPermission(userId: string, shopId: string, permission: Permission) {
+  const user = await requireShopUser(userId, shopId);
+  if (!hasPermission(user.role, permission)) throw new Error("Owner or manager permission required");
+  return user;
+}
+
 export async function requireShopUser(userId: string, shopId: string) {
   const [user, shop] = await Promise.all([db.users.get(userId), db.shops.get(shopId)]);
-  if (!user?.active || !shop?.active || user.business_id !== shop.business_id ||
+  if (!user?.active || !hasPermission(user.role, "sell") || !shop?.active || user.business_id !== shop.business_id ||
       (user.role !== "owner" && user.shop_id !== shopId)) throw new Error("Shop access denied");
   return user;
 }
@@ -57,18 +65,22 @@ export async function requireOpenShift(shopId: string, shiftId: string, userId: 
 
 export async function setSession(
   userId: string,
-  shopId: string
+  shopId: string,
+  pin?: string
 ): Promise<void> {
+  setSyncProof(pin ? { id: userId, shopId, pin } : null);
   localStorage.setItem(USER_KEY, userId);
   localStorage.setItem(SHOP_KEY, shopId);
   const user = await db.users.get(userId);
   if (user) {
     localStorage.setItem(ROLE_KEY, user.role);
+    if (user.role !== "owner" && typeof navigator !== "undefined" && navigator.onLine) void signOutCloudOwner();
   }
   window.dispatchEvent(new Event("kan-session"));
 }
 
 export function clearSession(): void {
+  setSyncProof(null);
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(SHOP_KEY);
   localStorage.removeItem(ROLE_KEY);

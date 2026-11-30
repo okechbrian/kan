@@ -22,7 +22,7 @@ export default function NewProductPage() {
   const handleSave = async () => {
     const user = await getCurrentUser();
     if (!user || saving) return;
-    if (user.role !== "owner") return;
+    if (user.role !== "owner" && user.role !== "manager") return;
     if (!name.trim()) return;
     if (!Number.isInteger(sellingPrice) || sellingPrice < 0) return;
     if (!Number.isInteger(buyingPrice) || buyingPrice < 0) return;

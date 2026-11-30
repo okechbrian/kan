@@ -28,11 +28,13 @@ export default function TodaysSalesPage() {
   const [toast, setToast] = useState("");
 
   async function reload(shopId: string) {
+    const actor = await getCurrentUser();
+    if (!actor || actor.shopId !== shopId) return;
     const prefix = todayPrefix();
     const rows = await db.sales
       .where("shop_id")
       .equals(shopId)
-      .filter((s) => s.created_at.startsWith(prefix))
+      .filter((s) => s.created_at.startsWith(prefix) && (actor.role !== "attendant" || s.user_id === actor.userId))
       .toArray();
     rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
     setSales(rows);

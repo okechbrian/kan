@@ -5,17 +5,23 @@ import { CloudOff, RefreshCw, Wifi } from "lucide-react";
 import { isOnline, syncNow, getDeviceToken } from "../lib/sync";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
+import Link from "next/link";
+import { getSyncProof } from "../lib/sync-proof";
 
 export function OnlinePill({ onDark = false }: { onDark?: boolean }) {
   const [online, setOnline] = useState(true);
   const [hasToken, setHasToken] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState("");
+  const [unlocked, setUnlocked] = useState(false);
   const pending = useLiveQuery(() => db.outbox.filter((row) => row.synced_at === null).count(), [], 0);
 
   useEffect(() => {
     setOnline(isOnline());
     setHasToken(!!getDeviceToken());
+    const checkProof = () => setUnlocked(!!getSyncProof());
+    checkProof();
+    window.addEventListener("kan-session", checkProof);
 
     const handleOnline = () => {
       setOnline(true);
@@ -29,6 +35,7 @@ export function OnlinePill({ onDark = false }: { onDark?: boolean }) {
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("kan-session", checkProof);
     };
   }, []);
 
@@ -86,6 +93,7 @@ export function OnlinePill({ onDark = false }: { onDark?: boolean }) {
         )}
         {syncing ? "Syncing" : !online ? "Offline" : pending ? "Pending sync" : "Online"}
       </span>
+      {!unlocked ? <Link href="/pin" className={`text-xs underline ${onDark ? "text-kan-teal" : "text-kan-navy"}`}>Unlock to sync</Link> : null}
       <button
         type="button"
         onClick={handleSync}

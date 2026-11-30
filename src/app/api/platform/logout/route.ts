@@ -11,6 +11,8 @@ export async function POST(request: Request) {
     response.headers.set("Set-Cookie", CLEAR_SESSION_COOKIE);
     return response;
   } catch (error) {
-    return platformErrorResponse(error);
+    const response=platformErrorResponse(error);
+    response.headers.set("Set-Cookie",CLEAR_SESSION_COOKIE);
+    return response;
   }
 }

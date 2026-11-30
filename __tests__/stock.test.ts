@@ -90,7 +90,7 @@ describe("Receive stock", () => {
         userId: attId,
         lines: [{ productId: sugar.id, qty: 10, unitCost: 4300 }],
       })
-    ).rejects.toThrow("Owner only");
+    ).rejects.toThrow("permission required");
   });
 });
 

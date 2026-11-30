@@ -53,17 +53,17 @@ export function ReportsPanel() {
         whRows,
         trRows,
       ] = await Promise.all([
-        ownerRows(db.sales),
-        ownerRows(db.tenders),
-        ownerRows(db.sale_lines),
-        ownerRows(db.customers),
-        ownerRows(db.expenses),
-        ownerRows(db.cash_movements),
-        ownerRows(db.products),
-        ownerRows(db.purchases),
-        ownerRows(db.users),
-        ownerRows(db.warehouses),
-        ownerRows(db.stock_transfers),
+        ownerRows(db.sales, false, "view_reports"),
+        ownerRows(db.tenders, false, "view_reports"),
+        ownerRows(db.sale_lines, false, "view_reports"),
+        ownerRows(db.customers, false, "view_reports"),
+        ownerRows(db.expenses, false, "view_reports"),
+        ownerRows(db.cash_movements, false, "view_reports"),
+        ownerRows(db.products, false, "view_reports"),
+        ownerRows(db.purchases, false, "view_reports"),
+        ownerRows(db.users, false, "view_reports"),
+        ownerRows(db.warehouses, false, "view_reports"),
+        ownerRows(db.stock_transfers, false, "view_reports"),
       ]);
 
       const prodMap = new Map(prodRows.map((p) => [p.id, p]));

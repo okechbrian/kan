@@ -43,6 +43,7 @@ export function outboxMiddleware(core: DBCore): DBCore {
                 id: generateId(), table: name, row_id: row.id,
                 op: name === "sales" && row.status === "voided" ? "void" : request.type === "add" ? "insert" : "update",
                 payload: JSON.stringify(changedFields ? { ...row, __changed_fields: changedFields } : row), created_at: new Date().toISOString(), synced_at: null,
+                actor_id: typeof localStorage === "undefined" ? undefined : localStorage.getItem("duuka_user_id") ?? undefined,
               }];
             });
             if (entries.length) {

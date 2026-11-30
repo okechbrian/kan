@@ -426,3 +426,9 @@ The original "do not build" list below was retired by D40–D47: the marketing s
 - ~~Barcode scanner~~ — optional in R3
 - ~~Stock transfer between shops~~ — built in R3
 - Shared customer across shops
+
+## Step 06 — staff lifecycle addition
+
+`/settings/users` is owner-only: name, Manager/Attendant role and numeric PIN; no employee email. Edit/reset, disable and enable-with-different-new-PIN retain the user and history. Paired staff edits require internet and current owner PIN; failure leaves cached users/books unchanged and offers reload/unlock. PIN login selects the employee by name when several exist. Managers can use stock/products/customer and report tools only in their branch; owner-only staff, billing, settings, void, draw and expense actions remain denied. Attendants see own-shift totals/receipts, can sell/collect deni and cannot edit prices or see profit. A PIN reset/disable refresh locks the affected local session. The cloud-owner account is signed out on employee handover; native manager/attendant sessions are blocked from owner cloud routes.
+
+The shared implementation grants in `src/lib/platform/access.ts` supersede earlier owner-only receive/adjust/product labels for branch managers. Owner-only void/draw/staff/settings/billing/expense rules are unchanged. Targets and expanded staff activity remain Step 35, not part of this lifecycle delivery.

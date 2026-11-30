@@ -27,6 +27,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
 };
 
 export function hasPermission(role: string, permission: Permission) {
+  if (role === "attendant") role = "staff";
   if (!ROLES.includes(role as Role)) return false;
   return GRANTS[role as Role].includes(permission);
 }
@@ -43,6 +44,7 @@ export function canAccessShop(
   targetShopId: string
 ) {
   if (accountBusinessId !== targetBusinessId) return false;
+  if (!["owner", "manager", "staff", "attendant"].includes(role)) return false;
   if (role === "owner") return true;
   return accountShopId === targetShopId;
 }

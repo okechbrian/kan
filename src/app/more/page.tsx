@@ -16,6 +16,7 @@ function todayPrefix(): string {
 export default function MorePage() {
   const router = useRouter();
   const [isOwner, setIsOwner] = useState(false);
+  const [isManager,setIsManager]=useState(false);
   const [hasOpenShift, setHasOpenShift] = useState(false);
 
   const [salesTotal, setSalesTotal] = useState(0);
@@ -36,10 +37,12 @@ export default function MorePage() {
         return;
       }
       setIsOwner(user.role === "owner");
+      setIsManager(user.role === "manager");
 
       const openShift = await db.shifts
         .where("[shop_id+status]")
         .equals([user.shopId, "open"])
+        .filter((shift) => user.role === "owner" || shift.user_id === user.userId)
         .first();
       setHasOpenShift(!!openShift);
 
@@ -48,7 +51,7 @@ export default function MorePage() {
         .where("shop_id")
         .equals(user.shopId)
         .filter(
-          (s) => s.status === "completed" && s.created_at.startsWith(prefix)
+          (s) => s.status === "completed" && s.created_at.startsWith(prefix) && (user.role !== "attendant" || s.shift_id === openShift?.id)
         )
         .toArray();
       setSalesCount(sales.length);
@@ -136,6 +139,7 @@ export default function MorePage() {
           </section>
         )}
 
+        {isManager?<div className="space-y-2"><MenuItem label="Branch reports" onClick={()=>router.push("/app/reports")}/><MenuItem label="Manage products" onClick={()=>router.push("/app/products")}/><MenuItem label="Receive goods" onClick={()=>router.push("/stock/receive")}/></div>:null}
         {/* Menu */}
         <div className="space-y-2">
           {hasOpenShift && (
@@ -152,10 +156,7 @@ export default function MorePage() {
             label="Who owes (Deni)"
             onClick={() => router.push("/customers")}
           />
-          <MenuItem
-            label="Payments"
-            onClick={() => router.push("/more/payments")}
-          />
+          {isOwner?<MenuItem label="Payments" onClick={() => router.push("/more/payments")}/>:null}
           {isOwner && (
             <>
               <MenuItem

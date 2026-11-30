@@ -1,5 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { SYNC_TABLES, SYNC_TABLE_SET } from "./sync-tables";
+import { hasPermission } from "./platform/access";
+import type { TillActor } from "./till-auth";
 
 export class SyncError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -10,7 +12,7 @@ export const DELEGATES: Record<string, string> = {
   deni_ledger: "deniLedger", cash_movements: "cashMovement",
   expenses: "expense", warehouses: "warehouse", batches: "batch",
 };
-type Identity = { shopId: string; businessId: string };
+type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor };
 type Tx = Prisma.TransactionClient;
 // Prisma's generated delegate union has incompatible method overloads; validate at the protocol boundary.
 function model(tx: Tx, table: string): any { return (tx as any)[DELEGATES[table]]; }
@@ -24,6 +26,7 @@ async function bufferedClient(database: Tx, mutations: any[]) {
   for (const mutation of mutations) {
     ids.get(mutation.table)!.add(mutation.row_id);
     for (const [field, table] of Object.entries(references)) if (typeof mutation.payload[field] === "string" && mutation.payload[field]) ids.get(table)!.add(mutation.payload[field]);
+    if (mutation.table === "stock_movements" && mutation.payload.type === "sale" && mutation.payload.ref_id) ids.get("sales")!.add(mutation.payload.ref_id);
   }
   const rows = new Map<string, Map<string, any>>();
   const creates = new Map<string, Map<string, any>>();
@@ -73,7 +76,19 @@ async function bufferedClient(database: Tx, mutations: any[]) {
 export async function deviceIdentity(tx: Tx, token: string): Promise<Identity | null> {
   const device = await tx.device.findUnique({ where: { token }, include: { shop: true } });
   if (!device?.shop.active) return null;
-  return { shopId: device.shop_id, businessId: device.shop.business_id };
+  return { shopId: device.shop_id, businessId: device.shop.business_id, deviceId: device.id };
+}
+
+function assertActor(table: string, row: any, actor: TillActor) {
+  if (!hasPermission(actor.role, "sell")) throw new SyncError("User access denied", 403);
+  if (actor.role !== "owner" && row.user_id && row.user_id !== actor.id) throw new SyncError("Actor attribution denied", 403);
+  if (["users", "shops", "expenses"].includes(table) && actor.role !== "owner") throw new SyncError("Owner only", 403);
+  if (table === "products" && !hasPermission(actor.role, "manage_products")) throw new SyncError("Product permission denied", 403);
+  if (["warehouses", "batches"].includes(table) && !hasPermission(actor.role, "manage_stock")) throw new SyncError("Stock permission denied", 403);
+  if (table === "stock_movements" && ["receive", "adjust"].includes(row.type) && !hasPermission(actor.role, "manage_stock")) throw new SyncError("Stock permission denied", 403);
+  if ((table === "sales" && row.status === "voided") || (table === "stock_movements" && row.type === "void") || (table === "deni_ledger" && row.type === "void") || (table === "cash_movements" && row.type !== "collection_cash")) {
+    if (actor.role !== "owner") throw new SyncError("Owner only", 403);
+  }
 }
 
 async function assertRowScope(tx: Tx, table: string, row: any, identity: Identity) {
@@ -84,6 +99,7 @@ async function assertRowScope(tx: Tx, table: string, row: any, identity: Identit
   } else if (table === "sale_lines" || table === "tenders") {
     const parentSale = await tx.sale.findUnique({ where: { id: row.sale_id } });
     if (!parentSale || parentSale.shop_id !== identity.shopId) throw new SyncError("Sale access denied", 403);
+    if (identity.actor?.role !== "owner" && parentSale.user_id !== identity.actor?.id) throw new SyncError("Actor attribution denied", 403);
   } else if (row.shop_id !== identity.shopId) throw new SyncError("Shop access denied", 403);
 }
 
@@ -114,9 +130,9 @@ function scalarData(table: string, payload: Record<string, unknown>) {
 async function assertReferences(tx: Tx, table: string, row: any, identity: Identity) {
   if (row.user_id) {
     const user = await tx.user.findUnique({ where: { id: row.user_id } });
-    if (!user?.active || user.business_id !== identity.businessId || (user.role !== "owner" && user.shop_id !== identity.shopId)) throw new SyncError("User access denied", 403);
+    if (!user || (!user.active && !(table === "shifts" && identity.actor?.role === "owner")) || user.business_id !== identity.businessId || (user.role !== "owner" && user.shop_id !== identity.shopId)) throw new SyncError("User access denied", 403);
     if ((table === "stock_movements" && ["receive", "adjust", "void"].includes(row.type)) || (table === "cash_movements" && ["draw", "expense"].includes(row.type))) {
-      if (user.role !== "owner") throw new SyncError("Owner only", 403);
+      if (row.type === "void" || table === "cash_movements" ? user.role !== "owner" : !hasPermission(user.role, "manage_stock")) throw new SyncError("Permission denied", 403);
     }
   }
   if (row.product_id) {
@@ -134,10 +150,17 @@ async function assertReferences(tx: Tx, table: string, row: any, identity: Ident
   if (row.shift_id) {
     const shift = await tx.shift.findUnique({ where: { id: row.shift_id } });
     if (!shift || shift.shop_id !== identity.shopId) throw new SyncError("Shift access denied", 403);
+    if (identity.actor?.role !== "owner" && shift.user_id !== identity.actor?.id) throw new SyncError("Shift actor denied", 403);
   }
+  if (identity.actor?.role !== "owner" && table === "stock_movements" && row.type === "sale") {
+    if (!row.ref_id || row.qty_delta >= 0) throw new SyncError("Sale stock requires a sale and negative quantity");
+    const sale = await tx.sale.findUnique({ where: { id: row.ref_id } });
+    if (!sale || sale.shop_id !== identity.shopId || sale.user_id !== identity.actor?.id) throw new SyncError("Sale actor denied", 403);
+  }
+  if (identity.actor?.role !== "owner" && table === "deni_ledger" && (!["sale_credit", "collection"].includes(row.type) || (row.type === "sale_credit" && (!row.sale_id || row.amount <= 0)) || (row.type === "collection" && row.amount >= 0))) throw new SyncError("Invalid credit event");
   if (table === "deni_ledger" && row.sale_id) {
     const sale = await tx.sale.findUnique({ where: { id: row.sale_id } });
-    if (!sale || sale.shop_id !== identity.shopId || sale.customer_id !== row.customer_id) throw new SyncError("Credit sale access denied", 403);
+    if (!sale || sale.shop_id !== identity.shopId || sale.customer_id !== row.customer_id || (identity.actor?.role !== "owner" && sale.user_id !== identity.actor?.id)) throw new SyncError("Credit sale access denied", 403);
   }
   if (table === "products" && (row.selling_price < 0 || row.buying_price < 0)) throw new SyncError("Invalid price");
   if (table === "shifts" && (!["open", "closed"].includes(row.status) || row.opening_float < 0 || (row.status === "closed" && (!Number.isSafeInteger(row.counted_cash) || row.counted_cash < 0 || !row.closed_at)))) throw new SyncError("Invalid shift");
@@ -146,11 +169,13 @@ async function assertReferences(tx: Tx, table: string, row: any, identity: Ident
 }
 
 export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unknown) {
+  if (!identity.actor) throw new SyncError("PIN unlock required", 401);
   if (!Array.isArray(mutations) || mutations.length > 10000) throw new SyncError("Invalid mutations");
   const ids = new Set<string>();
   for (const m of mutations) {
     if (!m || !SYNC_TABLE_SET.has(m.table) || typeof m.id !== "string" || !m.id || ids.has(m.id) || typeof m.row_id !== "string" || !m.row_id || !["insert", "update", "void"].includes(m.op) || !m.payload || typeof m.payload !== "object" || Array.isArray(m.payload)) throw new SyncError("Invalid mutation");
     ids.add(m.id);
+    assertActor(m.table, m.payload, identity.actor);
   }
   const database = tx;
   const buffered = await bufferedClient(tx, mutations);
@@ -175,8 +200,8 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
         if (!existing) throw new SyncError("Create shops through pairing", 403);
         await delegate.update({ where: { id: m.row_id }, data: { name: data.name, momo_number: data.momo_number } });
       } else if (table === "users") {
-        if (!["owner", "attendant"].includes(row.role) || (!existing && row.role !== "attendant") || (existing && existing.role !== row.role)) throw new SyncError("Role change denied", 403);
-        await delegate.upsert({ where: { id: m.row_id }, create: data, update: { name: data.name, pin_hash: data.pin_hash, active: data.active, server_updated_at: data.server_updated_at } });
+        // Lifecycle changes use the version-checked owner API, never stale snapshots.
+        if (!existing || ["name", "role", "pin_hash", "active", "shop_id", "business_id"].some((key) => row[key] !== existing[key])) throw new SyncError("Manage staff online from Users & PINs", 403);
       } else if (table === "sales" && m.op === "void") {
         if (!existing || !row.void_reason?.trim()) throw new SyncError("Invalid void");
         const reversal = mutations.find((item) => item.table === "stock_movements" && item.payload.type === "void" && item.payload.ref_id === row.id);
@@ -208,12 +233,22 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   }
   await buffered.flush();
   tx = database;
-  const saleIds = new Set<string>(mutations.filter((m) => m.table === "sales" || m.table === "tenders" || m.table === "sale_lines").map((m) => m.table === "sales" ? m.row_id : m.payload.sale_id));
+  const saleIds = new Set<string>(mutations.filter((m) => m.table === "sales" || m.table === "tenders" || m.table === "sale_lines" || (identity.actor?.role !== "owner" && ((m.table === "stock_movements" && m.payload.type === "sale") || (m.table === "deni_ledger" && m.payload.type === "sale_credit")))).map((m) => m.table === "sales" ? m.row_id : m.table === "stock_movements" ? m.payload.ref_id : m.payload.sale_id));
   const changedSales = saleIds.size ? await tx.sale.findMany({ where: { id: { in: Array.from(saleIds) } }, include: { tenders: true, sale_lines: true } }) : [];
   if (changedSales.length !== saleIds.size) throw new SyncError("Sale not found", 409);
   for (const sale of changedSales) {
     const id = sale.id;
     if (!sale || sale.shop_id !== identity.shopId || !sale.sale_lines.length || sale.tenders.reduce((sum, t) => sum + t.amount, 0) !== sale.total || sale.sale_lines.reduce((sum, l) => sum + l.line_total, 0) !== sale.total || (sale.tenders.some((t) => t.method === "credit") && !sale.customer_id)) throw new SyncError("Sale does not balance", 409);
+    if (identity.actor.role !== "owner") {
+      const movements = await tx.stockMovement.findMany({ where: { shop_id: identity.shopId, type: "sale", ref_id: id } });
+      const quantities = new Map<string, number>();
+      for (const line of sale.sale_lines) quantities.set(line.product_id, (quantities.get(line.product_id) ?? 0) + line.qty);
+      for (const movement of movements) quantities.set(movement.product_id, (quantities.get(movement.product_id) ?? 0) + movement.qty_delta);
+      if (Array.from(quantities.values()).some((q) => q !== 0)) throw new SyncError("Sale stock does not balance", 409);
+      const credit = sale.tenders.filter((t) => t.method === "credit").reduce((sum, t) => sum + t.amount, 0);
+      const ledger = await tx.deniLedger.findMany({ where: { shop_id: identity.shopId, sale_id: id, type: "sale_credit" } });
+      if (ledger.reduce((sum, row) => sum + row.amount, 0) !== credit) throw new SyncError("Sale credit does not balance", 409);
+    }
     if (sale.status === "voided") {
       const movements = await tx.stockMovement.findMany({ where: { shop_id: identity.shopId, type: "void", ref_id: id } });
       const quantities = new Map<string, number>();

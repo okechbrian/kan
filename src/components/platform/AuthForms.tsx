@@ -1,4 +1,5 @@
 "use client";
+import { clearSession } from "../../lib/session";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -90,6 +91,7 @@ export function AuthForms({ mode }: { mode: Mode }) {
         return;
       }
       setMessage(mode === "signup" ? "Workspace created. Welcome to Kan." : "Signed in.");
+      clearSession();
       try { sessionStorage.removeItem("kan.signup.v1"); } catch { /* Optional draft only. */ }
       window.location.replace("/app/workspace");
     } catch {

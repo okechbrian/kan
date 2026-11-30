@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { db, type Customer } from "../../lib/db";
-import { getSession } from "../../lib/session";
+import { getCurrentUser } from "../../lib/session";
 import { ugx } from "../../lib/money";
 import { generateId } from "../../lib/uuid";
 import { BottomNav } from "../../components/BottomNav";
@@ -19,7 +19,7 @@ export default function CustomersPage() {
 
   useEffect(() => {
     async function load() {
-      const session = getSession();
+      const session = await getCurrentUser();
       if (!session) {
         router.replace("/pin");
         return;
@@ -27,6 +27,7 @@ export default function CustomersPage() {
       const openShift = await db.shifts
         .where("[shop_id+status]")
         .equals([session.shopId, "open"])
+        .filter((shift) => session.role === "owner" || shift.user_id === session.userId)
         .first();
       if (!openShift) {
         router.replace("/shift/open");
@@ -47,7 +48,7 @@ export default function CustomersPage() {
     : customers.filter((c) => c.balance > 0);
 
   const handleAdd = async () => {
-    const session = getSession();
+    const session = await getCurrentUser();
     if (!session || !newName.trim()) return;
     const id = generateId();
     const row: Customer = {

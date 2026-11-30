@@ -59,3 +59,4 @@ jobs:
           python scripts/check-onboarding.py --base http://localhost:3100
           python scripts/check-recovery.py --base http://localhost:3100
           python scripts/check-pairing.py --base http://localhost:3100
+          python scripts/check-staff.py --base http://localhost:3100

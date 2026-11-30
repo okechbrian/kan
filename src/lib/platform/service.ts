@@ -1,12 +1,10 @@
 import { recoveryOrigin } from "./reset-email";
-import { randomUUID } from "node:crypto";
 import { checkQuota, planById } from "./plans";
 import { hashPassword, verifyPassword } from "./password";
 import { hashSecret, newSessionToken } from "./tokens";
 import {
   validateCreateBranch,
   validateForgotPassword,
-  validateInvite,
   validateLogin,
   validatePlanChange,
   validateResetPassword,
@@ -196,6 +194,7 @@ export class PlatformService {
   }
 
   async getWorkspace(ctx: SessionContext, summary = false) {
+    if (ctx.role !== "owner") throw new PlatformError("forbidden", 403);
     const [account, business, subscription, shops, usage] = await Promise.all([
       this.store.findAccountById(ctx.accountId),
       this.store.findBusinessById(ctx.businessId),
@@ -301,42 +300,6 @@ export class PlatformService {
       throw new PlatformError("forbidden", 403);
     }
     return ctx;
-  }
-
-  async inviteStaff(ctx: SessionContext, businessId: string, body: unknown) {
-    if (!hasPermission(ctx.role, "manage_users")) throw new PlatformError("forbidden", 403);
-    if (ctx.businessId !== businessId) throw new PlatformError("forbidden", 403);
-    const parsed = validateInvite(body, ["sell", "manage_stock", "manage_customers", "view_reports"]);
-    if (!parsed.ok) throw new PlatformError(parsed.error, 400);
-    const usage = await this.store.countUsage(businessId);
-    const subscription = await this.store.getSubscription(businessId);
-    const plan = planById(String(subscription?.plan ?? "basic"));
-    if (!plan || !checkQuota(plan.id, { ...usage, staff: usage.staff + 1 }).allowed) {
-      throw new PlatformError("staff_limit_reached", 409);
-    }
-    const existing = await this.store.findAccountByEmail(parsed.value.email);
-    if (existing) throw new PlatformError("email_taken", 409);
-    const password = randomUUID().replace(/-/g, "").slice(0, 16);
-    await this.store.createAccount({
-      businessId,
-      email: parsed.value.email,
-      passwordHash: hashPassword(password),
-      role: parsed.value.role,
-    });
-    await this.store.createNotification({
-      businessId,
-      channel: "email",
-      recipient: parsed.value.email,
-      subject: "Your Kan account",
-      body: `Your temporary password is ${password}. Change it after your first sign-in.`,
-    });
-    await this.store.createAudit({
-      actor: { businessId, accountId: ctx.accountId },
-      action: "account.created",
-      targetType: "account",
-      metadata: sanitizeMetadata({ role: parsed.value.role }),
-    });
-    return { email: parsed.value.email, temporaryPassword: password };
   }
 
   async changePlan(ctx: SessionContext, businessId: string, body: unknown) {

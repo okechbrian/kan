@@ -1,6 +1,6 @@
 "use client";
 
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
+import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
@@ -24,7 +24,7 @@ export function ProductsPanel() {
   const [feedback, setFeedback] = useState("");
 
   async function load() {
-    const [shops, items] = await Promise.all([ownerRows(db.shops), ownerRows(db.products)]);
+    const [shops, items] = await Promise.all([ownerRows(db.shops, false, "manage_products"), ownerRows(db.products, false, "manage_products")]);
     setShopId(shops[0]?.id ?? "default-shop");
     setProducts(items.sort((a, b) => a.name.localeCompare(b.name)));
   }
@@ -35,7 +35,7 @@ export function ProductsPanel() {
 
   async function handleAdd(event: FormEvent) {
     event.preventDefault();
-    const actor = await ownerContext(shopId);
+    const actor = await permissionContext("manage_products",shopId);
     setFeedback("");
     const buyVal = Number(buying || "0");
     const sellVal = Number(selling);
@@ -91,7 +91,7 @@ export function ProductsPanel() {
   }
 
   async function togglePublish(product: Product) {
-    await ownerContext(shopId);
+    await permissionContext("manage_products",shopId);
     const next = !(product.published_online ?? true);
     await db.products.update(product.id, { published_online: next });
     await load();

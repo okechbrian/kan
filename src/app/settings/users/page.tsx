@@ -1,255 +1,38 @@
 "use client";
-
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { db, type User } from "../../../lib/db";
-import { getCurrentUser } from "../../../lib/session";
-import { hashPin } from "../../../lib/pin";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { generateId } from "../../../lib/uuid";
+import { type User } from "../../../lib/db";
+import { listTillStaff, saveTillStaff, legacyTillStaffAccounts, disableLegacyStaffAccount, type LegacyStaffAccount } from "../../../lib/till-staff";
+import { getDeviceToken } from "../../../lib/sync";
 
 export default function UsersPage() {
-  const router = useRouter();
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showAdd, setShowAdd] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newPin, setNewPin] = useState("");
-  const [resetUser, setResetUser] = useState<User | null>(null);
-  const [resetPin, setResetPin] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState("");
-
-  useEffect(() => {
-    async function load() {
-      const user = await getCurrentUser();
-      if (!user || user.role !== "owner") {
-        router.replace("/more");
-        return;
-      }
-      const items = await db.users
-        .where("shop_id")
-        .equals(user.shopId)
-        .toArray();
-      setUsers(items);
-      setLoading(false);
-    }
-    load();
-  }, [router]);
-
-  const handleAdd = async () => {
-    const session = await getCurrentUser();
-    if (!session || session.role !== "owner" || saving) return;
-    if (!newName.trim() || newPin.length < 4) return;
-
-    setSaving(true);
-    try {
-      const pinHash = await hashPin(newPin);
-      await db.users.add({
-        id: generateId(),
-        business_id: session.shopId.split("-")[0] || session.shopId,
-        shop_id: session.shopId,
-        name: newName.trim(),
-        role: "attendant",
-        pin_hash: pinHash,
-        active: true,
-        server_updated_at: new Date().toISOString(),
-      });
-      setNewName("");
-      setNewPin("");
-      setShowAdd(false);
-      setToast("Attendant added");
-      setTimeout(() => setToast(""), 2000);
-
-      const items = await db.users
-        .where("shop_id")
-        .equals(session.shopId)
-        .toArray();
-      setUsers(items);
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed");
-      setTimeout(() => setToast(""), 2500);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleResetPin = async () => {
-    if (!resetUser || saving) return;
-    if (resetPin.length < 4) return;
-
-    setSaving(true);
-    try {
-      const pinHash = await hashPin(resetPin);
-      await db.users.where("id").equals(resetUser.id).modify((u) => {
-        u.pin_hash = pinHash;
-      });
-      setResetUser(null);
-      setResetPin("");
-      setToast("PIN reset");
-      setTimeout(() => setToast(""), 2000);
-    } catch (err) {
-      setToast(err instanceof Error ? err.message : "Failed");
-      setTimeout(() => setToast(""), 2500);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleToggleActive = async (user: User) => {
-    await db.users.where("id").equals(user.id).modify((u) => {
-      u.active = !u.active;
-    });
-    setUsers((prev) =>
-      prev.map((u) => (u.id === user.id ? { ...u, active: !u.active } : u))
-    );
-  };
-
-  return (
-    <main className="min-h-screen bg-gray-50">
-      <header className="sticky top-0 z-20 bg-white border-b border-gray-200 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <button
-            onClick={() => router.back()}
-            className="text-blue-600 text-sm font-medium"
-          >
-            Back
-          </button>
-          <h1 className="text-lg font-bold">Users & PINs</h1>
-          <div className="w-12" />
-        </div>
-      </header>
-
-      <div className="p-4 space-y-4">
-        {loading ? (
-          <p className="text-center text-gray-500 py-12">Loading...</p>
-        ) : (
-          <div className="space-y-2">
-            {users.map((u) => (
-              <div
-                key={u.id}
-                className="flex items-center justify-between bg-white rounded-lg border border-gray-200 px-4 py-3"
-              >
-                <div>
-                  <p className="font-medium text-sm">{u.name}</p>
-                  <p className="text-xs text-gray-500 capitalize">{u.role}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {u.role === "attendant" && (
-                    <>
-                      <button
-                        onClick={() => {
-                          setResetUser(u);
-                          setResetPin("");
-                        }}
-                        className="text-xs text-blue-600 underline"
-                      >
-                        Reset PIN
-                      </button>
-                      <button
-                        onClick={() => handleToggleActive(u)}
-                        className={`text-xs px-2 py-1 rounded ${
-                          u.active
-                            ? "bg-green-100 text-green-700"
-                            : "bg-red-100 text-red-700"
-                        }`}
-                      >
-                        {u.active ? "Active" : "Inactive"}
-                      </button>
-                    </>
-                  )}
-                  {u.role === "owner" && (
-                    <span className="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded">
-                      Owner
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {!showAdd ? (
-          <button
-            onClick={() => setShowAdd(true)}
-            className="w-full rounded-lg border border-blue-300 py-2.5 text-blue-700 font-medium text-sm active:bg-blue-50"
-          >
-            + Add attendant
-          </button>
-        ) : (
-          <div className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
-            <h3 className="font-medium text-sm">New attendant</h3>
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Name"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            />
-            <input
-              type="password"
-              value={newPin}
-              onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="PIN (4-6 digits)"
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none"
-            />
-            <div className="flex gap-2">
-              <button
-                onClick={() => setShowAdd(false)}
-                className="flex-1 rounded-lg border border-gray-300 py-2 text-sm text-gray-700 active:bg-gray-100"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleAdd}
-                disabled={!newName.trim() || newPin.length < 4 || saving}
-                className="flex-1 rounded-lg bg-blue-600 py-2 text-white text-sm font-medium active:bg-blue-700 disabled:opacity-50"
-              >
-                {saving ? "Adding..." : "Add"}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Reset PIN modal */}
-      {resetUser && (
-        <div className="fixed inset-0 bg-black/50 z-40 flex items-end justify-center">
-          <div className="bg-white rounded-t-2xl w-full max-w-md p-4 pb-8">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-bold">Reset PIN</h2>
-              <button
-                onClick={() => setResetUser(null)}
-                className="text-gray-500 text-sm"
-              >
-                Cancel
-              </button>
-            </div>
-            <p className="text-sm text-gray-500 mb-3">
-              New PIN for {resetUser.name}
-            </p>
-            <input
-              type="password"
-              value={resetPin}
-              onChange={(e) => setResetPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="New PIN (4-6 digits)"
-              className="w-full rounded-lg border border-gray-300 px-4 py-3 text-lg text-center focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none mb-3"
-            />
-            <button
-              onClick={handleResetPin}
-              disabled={resetPin.length < 4 || saving}
-              className="w-full rounded-lg bg-blue-600 py-3 text-white text-lg font-semibold active:bg-blue-700 disabled:opacity-50 disabled:bg-gray-300"
-            >
-              {saving ? "Saving..." : "Reset PIN"}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {toast && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 bg-green-600 text-white px-4 py-2 rounded-lg shadow-lg z-50 font-medium">
-          {toast}
-        </div>
-      )}
-    </main>
-  );
+  const [users,setUsers]=useState<User[]>([]), [error,setError]=useState("");
+  const [ready,setReady]=useState(false), [busy,setBusy]=useState(false);
+  const [paired,setPaired]=useState(false);
+  const [legacy,setLegacy]=useState<LegacyStaffAccount[]>([]);
+  const [editing,setEditing]=useState<User|null>(null), [form,setForm]=useState(false);
+  const [name,setName]=useState(""), [role,setRole]=useState<"manager"|"attendant">("attendant"), [pin,setPin]=useState("");
+  const saving=useRef(false);
+  const creatingId=useRef<string>();
+  const load=useCallback(async()=>{try{setUsers(await listTillStaff());setLegacy(await legacyTillStaffAccounts());setReady(true);setError("");}catch(e){setError(e instanceof Error?e.message:"Could not load staff");}},[]);
+  useEffect(()=>{setPaired(!!getDeviceToken());void load();},[load]);
+  function edit(user:User|null){creatingId.current=user?undefined:generateId();setEditing(user);setName(user?.name??"");setRole(user?.role==="manager"?"manager":"attendant");setPin("");setForm(true);setError("");}
+  async function save(event:FormEvent){
+    event.preventDefault();if(saving.current)return;saving.current=true;setBusy(true);setError("");
+    try{setUsers(await saveTillStaff(editing?"update":"create",{id:editing?.id??creatingId.current,name,role,pin:pin||undefined,active:true,expectedVersion:editing?.server_updated_at}));setForm(false);setPin("");creatingId.current=undefined;}
+    catch(e){setError(e instanceof Error?e.message:"Staff changes not saved");}
+    finally{saving.current=false;setBusy(false);}
+  }
+  async function disable(user:User){if(saving.current)return;saving.current=true;setBusy(true);try{setUsers(await saveTillStaff("update",{id:user.id,active:false,expectedVersion:user.server_updated_at}));setError("");}catch(e){setError(e instanceof Error?e.message:"Could not disable staff");}finally{saving.current=false;setBusy(false);}}
+  async function retire(id:string){if(saving.current)return;saving.current=true;setBusy(true);try{setUsers(await disableLegacyStaffAccount(id));setLegacy(await legacyTillStaffAccounts());setError("");}catch(e){setError(e instanceof Error?e.message:"Could not disable email access");}finally{saving.current=false;setBusy(false);}}
+  return <main className="mx-auto min-h-screen max-w-lg space-y-5 bg-kan-white p-4 text-kan-navy">
+    <Link href="/more" className="inline-flex min-h-[44px] items-center underline">Back to till</Link>
+    <h1 className="text-2xl font-bold">Users &amp; PINs</h1>
+    <p>Attendants sell and collect deni in this branch. Managers also manage stock, products and branch reports. Staff changes, voids, draws, expenses, billing and settings stay owner-only.</p>
+    <p className="text-sm">{paired?"Staff changes need internet. Other tills receive a reset or disable when they next refresh; cached PINs and sales keep working offline.":"This standalone till keeps its PIN users locally. Back up its books."}</p>
+    {error?<div className="card space-y-3" role="alert"><p>{error}</p><Link href="/pin" className="underline">Unlock with owner PIN</Link><button onClick={()=>void load()} className="btn-secondary">Reload staff</button></div>:null}
+    {ready?<>{legacy.length?<section className="card space-y-3"><h2 className="font-bold">Older email logins</h2><p>Disable old email access before creating a branch PIN user. History is kept.</p>{legacy.map(account=><div key={account.id} className="space-y-2"><p className="break-all">{account.email} · {account.active?"Active":"Disabled"}</p>{account.active?<button className="btn-secondary" disabled={busy} onClick={()=>void retire(account.id)}>Disable email access</button>:null}</div>)}</section>:null}<div className="space-y-3">{users.map(user=><section className="card space-y-3" key={user.id}><div><h2 className="break-words font-bold">{user.name}</h2><p className="capitalize">{user.role} · {user.active?"Active":"Disabled"}</p></div>{user.role!=="owner"?<div className="flex flex-wrap gap-3"><button className="btn-secondary" disabled={busy} onClick={()=>edit(user)}>{user.active?"Edit / reset PIN":"Enable with new PIN"}</button>{user.active?<button className="btn-secondary" disabled={busy} onClick={()=>void disable(user)}>Disable {user.name}</button>:null}</div>:null}</section>)}</div>
+    {!form?<button className="btn-primary w-full" onClick={()=>edit(null)}>Add PIN user</button>:<form onSubmit={save} className="card space-y-4"><h2 className="text-xl font-bold">{editing?"Edit PIN user":"New PIN user"}</h2><label className="block font-semibold">Name<input className="mt-2 min-h-[44px] w-full rounded-xl border border-kan-navy/25 bg-white px-3 py-3" value={name} maxLength={80} required onChange={e=>setName(e.target.value)}/></label><label className="block font-semibold">Role<select className="mt-2 min-h-[44px] w-full rounded-xl border border-kan-navy/25 bg-white px-3 py-3" value={role} onChange={e=>setRole(e.target.value as typeof role)}><option value="attendant">Attendant</option><option value="manager">Manager</option></select></label><label className="block font-semibold">{editing?"New PIN":"PIN"}<input className="mt-2 min-h-[44px] w-full rounded-xl border border-kan-navy/25 bg-white px-3 py-3" type="password" inputMode="numeric" autoComplete="off" pattern="[0-9]{4,6}" minLength={4} maxLength={6} required={!editing||!editing.active} value={pin} onChange={e=>setPin(e.target.value)}/></label>{editing?.active?<p className="text-sm">Leave PIN empty to keep it. A reset uses the new PIN on this till immediately and on other tills after refresh.</p>:null}<div className="flex gap-3"><button disabled={busy} className="btn-primary">{busy?"Saving…":"Save PIN user"}</button><button type="button" className="btn-secondary" disabled={busy} onClick={()=>{setForm(false);setPin("");}}>Cancel</button></div></form>}</>:!error?<p>Checking owner access…</p>:null}
+  </main>;
 }

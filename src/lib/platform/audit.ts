@@ -7,6 +7,12 @@ export const AUDIT_ACTIONS = [
   "shop.created",
   "subscription.changed",
   "settings.changed",
+  "staff.created",
+  "staff.updated",
+  "staff.disabled",
+  "staff.pin_reset",
+  "staff.legacy_disabled",
+  "till.pin_denied",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

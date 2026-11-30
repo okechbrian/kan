@@ -1,6 +1,6 @@
 # AGENTS.md — rules for the coding agent
 
-**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 branch-to-till connection and sync recovery are locally verified; finish its deployment gates in HANDOFF.md before advancing. Step 06 is next and not started. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
+**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 staff permissions and lifecycle is active, one step at a time; Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
 You are implementing **Kan**, an Uganda-first commerce platform built on the existing offline till. The former product name was Duuka; the till engine and its rules are preserved.
 
 Read these files before any code:

@@ -9,7 +9,7 @@ import {
   type DeniLedger,
   type Shift,
 } from "../../../lib/db";
-import { getSession } from "../../../lib/session";
+import { getCurrentUser } from "../../../lib/session";
 import { ugx } from "../../../lib/money";
 import { recordDeniCollection } from "../../../lib/sale";
 import { BottomNav } from "../../../components/BottomNav";
@@ -36,7 +36,7 @@ export default function CustomerDetailPage() {
 
   useEffect(() => {
     async function load() {
-      const session = getSession();
+      const session = await getCurrentUser();
       if (!session) {
         router.replace("/pin");
         return;
@@ -44,6 +44,7 @@ export default function CustomerDetailPage() {
       const openShift = await db.shifts
         .where("[shop_id+status]")
         .equals([session.shopId, "open"])
+        .filter((shift) => session.role === "owner" || shift.user_id === session.userId)
         .first();
       if (!openShift) {
         router.replace("/shift/open");
@@ -68,7 +69,7 @@ export default function CustomerDetailPage() {
   }, [params.id, router]);
 
   const handleCollect = async () => {
-    const session = getSession();
+    const session = await getCurrentUser();
     if (!session || !shift || !customer || saving) return;
     if (!Number.isInteger(amount) || amount <= 0) return;
     if (amount > customer.balance) {

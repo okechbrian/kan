@@ -5,15 +5,18 @@ import { addToOutbox, getSyncCursor, pullSync, pushOutbox } from "../src/lib/syn
 import { GET, POST } from "../src/app/api/sync/route";
 import * as serverDatabase from "../src/lib/server-db";
 import { recordSale } from "../src/lib/sale";
+import { createHash } from "node:crypto";
+import { setSyncProof } from "../src/lib/sync-proof";
 
 let storage: Map<string, string>;
 beforeEach(async () => {
   for (const table of db.tables) await table.clear();
-  storage = new Map([["duuka_device_token", "shop-A-token"]]);
+  storage = new Map([["duuka_device_token", "shop-A-token"],["duuka_user_id","owner"]]);
   vi.stubGlobal("window", { dispatchEvent: vi.fn() });
   vi.stubGlobal("localStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key,value), removeItem: (key: string) => storage.delete(key) });
+  setSyncProof({id:"owner",pin:"5678",shopId:"shop-A"});
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+afterEach(() => { setSyncProof(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("audit regression — durable client sync", () => {
   it("does not acknowledge HTTP 200 with zero saved mutations or a legacy response", async () => {
@@ -95,13 +98,14 @@ describe("audit regression — durable client sync", () => {
 });
 
 /** Exercise the real route and Prisma transaction boundary with a rollback-capable store. */
-function serverFixture() {
+function serverFixture(role = "owner") {
   vi.stubEnv("DATABASE_URL","postgresql://test.invalid/audit");
   let records: Record<string, Map<string, any>> = {};
   const tables = ["shop","user","product","customer","shift","sale","saleLine","tender","stockMovement","deniLedger","cashMovement","expense","warehouse","batch"];
   for (const table of tables) records[table] = new Map();
   records.shop.set("shop-A",{id:"shop-A",business_id:"business-A",active:true});
   records.shop.set("shop-B",{id:"shop-B",business_id:"business-B",active:true});
+  records.user.set("owner",{id:"owner",business_id:"business-A",shop_id:role==="owner"?null:"shop-A",role,active:true,pin_hash:createHash("sha256").update("duuka-v1:5678").digest("hex")});
   const tx: any = {};
   const matches = (row: any, where: any) => Object.entries(where ?? {}).every(([key,value]: any) => key === "OR" ? value.some((clause: any) => matches(row,clause)) : typeof value === "object" && value !== null && "in" in value ? value.in.includes(row[key]) : row[key] === value);
   for (const table of tables) tx[table] = {
@@ -123,18 +127,47 @@ function serverFixture() {
     for (const row of Array.from(records.deniLedger.values())) if (matches(row, where)) sums.set(row.customer_id, (sums.get(row.customer_id) ?? 0) + row.amount);
     return Array.from(sums, ([customer_id, amount]) => ({customer_id, _sum: {amount}}));
   });
-  tx.device = {findUnique:vi.fn(async ({where}:any) => where.token === "shop-A-token" ? {shop_id:"shop-A",shop:records.shop.get("shop-A")} : null)};
+  tx.auditEvent = {count:vi.fn(async()=>0),create:vi.fn(async({data}:any)=>data)};
+  tx.device = {findUnique:vi.fn(async ({where}:any) => where.token === "shop-A-token" ? {id:"device-A",shop_id:"shop-A",shop:records.shop.get("shop-A")} : null)};
   const prisma = {...tx,$disconnect:vi.fn(async () => {}),$transaction:vi.fn(async (callback:any) => {
     const before = structuredClone(records);
     try{return await callback(tx);}catch(error){records=before;throw error;}
   })};
   vi.spyOn(serverDatabase,"getServerDb").mockReturnValue(prisma as any);
-  const request = (mutations:any[]) => new Request("http://localhost/api/sync",{method:"POST",headers:{authorization:"Bearer shop-A-token"},body:JSON.stringify({mutations})});
+  const request = (mutations:any[], actor:unknown={id:"owner",pin:"5678"}) => new Request("http://localhost/api/sync",{method:"POST",headers:{authorization:"Bearer shop-A-token"},body:JSON.stringify({mutations,actor})});
   const mutation = (table:string,row_id:string,payload:any,id=row_id) => ({id,table,row_id,op:"insert",payload});
   return {tx,prisma,request,mutation,records:() => records};
 }
 
 describe("audit regression — server authorization and commit acknowledgements", () => {
+  it("requires current actor proof, records bad attempts and enforces the server lockout", async () => {
+    const f=serverFixture();
+    expect((await POST(f.request([],null))).status).toBe(401);
+    expect((await POST(f.request([],{id:"owner",pin:"0000"}))).status).toBe(401);
+    expect(f.tx.auditEvent.create).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(f.tx.auditEvent.create.mock.calls)).not.toContain("0000");
+    f.tx.auditEvent.count.mockResolvedValueOnce(5);
+    expect((await POST(f.request([]))).status).toBe(429);
+  });
+  it.each(["attendant","manager"])("denies %s staff administration and forged owner attribution", async(role)=>{
+    const f=serverFixture(role);
+    const changes=[f.mutation("users","new",{business_id:"business-A",shop_id:"shop-A",name:"New",role:"attendant",pin_hash:"hash",active:true}),f.mutation("cash_movements","draw",{shop_id:"shop-A",user_id:"owner",shift_id:"shift",type:"draw",amount:1000}),f.mutation("stock_movements","void",{shop_id:"shop-A",user_id:"someone-else",type:"void"})];
+    for(const m of changes) expect((await POST(f.request([m]))).status).toBe(403);
+    expect(f.records().user.size).toBe(1);
+  });
+  it("allows manager product changes but denies attendant changes",async()=>{
+    const product={shop_id:"shop-A",name:"Sugar",unit:"kg",selling_price:5000,buying_price:4000};
+    for(const role of ["manager","attendant"]){const f=serverFixture(role);expect((await POST(f.request([f.mutation("products","p",product)]))).status).toBe(role==="manager"?200:403);}
+  });
+  it("rejects stock adjustments disguised as an attendant sale",async()=>{
+    const f=serverFixture("attendant");
+    f.records().product.set("p",{id:"p",shop_id:"shop-A"});
+    for(const payload of [{qty_delta:5,ref_id:""},{qty_delta:-1,ref_id:""},{qty_delta:-1,ref_id:"missing"}]){
+      const response=await POST(f.request([f.mutation("stock_movements","forged",{shop_id:"shop-A",user_id:"owner",product_id:"p",type:"sale",created_at:"2026-11-29T09:00:00Z",reason:"",...payload})]));
+      expect([400,403]).toContain(response.status);
+    }
+    expect(f.records().stockMovement.size).toBe(0);
+  });
   it("leaves customer balances alone when a batch does not change credit", async () => {
     const f = serverFixture();
     f.records().customer.set("existing", {id:"existing",shop_id:"shop-A",balance:12000});
@@ -146,7 +179,7 @@ describe("audit regression — server authorization and commit acknowledgements"
   });
   it("recomputes only touched customers from their full ledger, including replay and net-zero credit", async () => {
     const f = serverFixture();
-    f.records().user.set("owner",{id:"owner",business_id:"business-A",shop_id:null,role:"owner",active:true});
+    f.records().user.set("owner",{...f.records().user.get("owner"),id:"owner",business_id:"business-A",shop_id:null,role:"owner",active:true});
     f.records().customer.set("touched",{id:"touched",shop_id:"shop-A",balance:9000});
     f.records().customer.set("untouched",{id:"untouched",shop_id:"shop-A",balance:7000});
     f.records().deniLedger.set("unrelated",{id:"unrelated",shop_id:"shop-A",customer_id:"untouched",amount:7000});
@@ -185,7 +218,7 @@ describe("audit regression — server authorization and commit acknowledgements"
   });
   it("persists a balanced sale atomically and rejects a second device's duplicate void", async () => {
     const f=serverFixture();
-    f.records().user.set("owner",{id:"owner",business_id:"business-A",shop_id:null,role:"owner",active:true});
+    f.records().user.set("owner",{...f.records().user.get("owner"),id:"owner",business_id:"business-A",shop_id:null,role:"owner",active:true});
     f.records().product.set("product",{id:"product",shop_id:"shop-A"});
     f.records().shift.set("shift",{id:"shift",shop_id:"shop-A"});
     const sale={shop_id:"shop-A",shift_id:"shift",user_id:"owner",customer_id:null,total:5000,status:"completed",void_reason:"",note:"",created_at:"2026-11-26T09:00:00Z"};

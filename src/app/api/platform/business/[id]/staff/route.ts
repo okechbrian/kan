@@ -9,9 +9,8 @@ export async function POST(
   try {
     const service = PlatformService.create();
     const ctx = await service.requireSession(sessionToken(request));
-    const body = await request.json().catch(() => ({}));
-    const result = await service.inviteStaff(ctx, params.id, body);
-    return NextResponse.json(result, { status: 201 });
+    if (ctx.businessId !== params.id || ctx.role !== "owner") return NextResponse.json({error:"forbidden"},{status:403});
+    return NextResponse.json({error:"Use Users & PINs on the paired till; email invitations are retired"},{status:409,headers:{"Cache-Control":"private, no-store"}});
   } catch (error) {
     return platformErrorResponse(error);
   }

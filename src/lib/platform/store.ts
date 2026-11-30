@@ -231,12 +231,13 @@ export function createPlatformStore(db: PrismaClient | Prisma.TransactionClient 
       await db.notification.updateMany({ where: { business_id: businessId, recipient, channel: "email", subject: "Reset your Kan password", status: { in: ["pending", "failed"] } }, data: { status: "canceled", body: "", error: null } });
     },
     async countUsage(businessId) {
-      const [staff, branches, skus] = await Promise.all([
-        db.account.count({ where: { business_id: businessId, active: true } }),
+      const [legacyStaff, staff, branches, skus] = await Promise.all([
+        db.account.count({ where: { business_id: businessId, active: true, role: { not: "owner" } } }),
+        db.user.count({ where: { business_id: businessId, active: true, role: { in: ["manager", "attendant"] } } }),
         db.shop.count({ where: { business_id: businessId, active: true } }),
         db.product.count({ where: { shop: { business_id: businessId }, active: true } }),
       ]);
-      return { staff, branches, skus };
+      return { staff:staff+legacyStaff, branches, skus };
     },
     async createAudit(input) {
       await db.auditEvent.create({

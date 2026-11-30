@@ -25,7 +25,7 @@ export default function StockPage() {
         router.replace("/pin");
         return;
       }
-      setIsOwner(user.role === "owner");
+      setIsOwner(user.role === "owner" || user.role === "manager");
       const items = await db.products
         .where("shop_id")
         .equals(user.shopId)

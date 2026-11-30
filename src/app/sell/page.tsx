@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AlertTriangle, Printer, Search } from "lucide-react";
 import { db, type Product, type Shift } from "../../lib/db";
-import { getSession } from "../../lib/session";
+import { getCurrentUser } from "../../lib/session";
 import { ugx } from "../../lib/money";
 import { recordSale } from "../../lib/sale";
 import { CartSheet, type CartLine } from "../../components/CartSheet";
@@ -33,7 +33,7 @@ export default function SellPage() {
 
   useEffect(() => {
     async function load() {
-      const session = getSession();
+      const session = await getCurrentUser();
       if (!session) {
         router.replace("/pin");
         return;
@@ -47,6 +47,7 @@ export default function SellPage() {
       const openShift = await db.shifts
         .where("[shop_id+status]")
         .equals([session.shopId, "open"])
+        .filter((shift) => session.role === "owner" || shift.user_id === session.userId)
         .first();
       if (!openShift) {
         router.replace("/shift/open");
@@ -115,7 +116,7 @@ export default function SellPage() {
     tenders: PayTender[],
     customerId?: string | null
   ) => {
-    const session = getSession();
+    const session = await getCurrentUser();
     if (!session || !shift || sellingRef.current) return;
     sellingRef.current = true;
     setSaving(true);

@@ -1,6 +1,16 @@
 import { type Table } from "dexie";
 import { db } from "../db";
 import { getCurrentUser } from "../session";
+import { hasPermission, type Permission } from "../platform/access";
+
+export async function permissionContext(permission: Permission, expectedShopId?: string) {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user.role, permission)) throw new Error("Unlock with an authorized PIN first");
+  if (expectedShopId && expectedShopId !== user.shopId) throw new Error("Select this shop before changing its books");
+  const shop = await db.shops.get(user.shopId);
+  if (!shop) throw new Error("Shop not found");
+  return {...user,businessId:shop.business_id};
+}
 
 export async function ownerContext(expectedShopId?: string) {
   const user = await getCurrentUser();
@@ -11,8 +21,9 @@ export async function ownerContext(expectedShopId?: string) {
   return { ...user, businessId: shop.business_id };
 }
 
-export async function ownerRows<T extends { id: string }>(table: Table<T>, allBusiness = false): Promise<T[]> {
-  const actor = await ownerContext();
+export async function ownerRows<T extends { id: string }>(table: Table<T>, allBusiness = false, permission?: Permission): Promise<T[]> {
+  const actor = permission ? await permissionContext(permission) : await ownerContext();
+  if (allBusiness && actor.role !== "owner") throw new Error("Owner only");
   const shops = await db.shops.where("business_id").equals(actor.businessId).toArray();
   const allowedShops = new Set(allBusiness ? shops.map((s) => s.id) : [actor.shopId]);
   const name = table.name;
