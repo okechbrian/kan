@@ -50,7 +50,7 @@ with sync_playwright() as p:
    context.set_offline(False);unlock(owner_id,'1234');page.wait_for_url('**/sell');go('/settings/users')
    card=page.locator('section').filter(has=page.get_by_role('heading',name='Amina',exact=True));card.get_by_role('button',name='Edit / reset PIN',exact=True).click();page.get_by_label('New PIN',exact=True).fill('876543');page.get_by_role('button',name='Save PIN user',exact=True).click();expect(page.get_by_role('heading',name='Edit PIN user',exact=True)).to_have_count(0)
    unlock(attendant_id,'567890');expect(page.get_by_text(re.compile('Wrong PIN'))).to_be_visible();digits('876543');page.wait_for_url('**/sell')
-   unlock(owner_id,'1234');page.wait_for_url('**/sell');go('/settings/users');page.get_by_role('button',name='Disable Amina',exact=True).click();expect(page.locator('section').filter(has=page.get_by_role('heading',name='Amina',exact=True)).get_by_text('attendant Â· Disabled',exact=True)).to_be_visible()
+   unlock(owner_id,'1234');page.wait_for_url('**/sell');go('/settings/users');page.get_by_role('button',name='Disable Amina',exact=True).click();expect(page.locator('section').filter(has=page.get_by_role('heading',name='Amina',exact=True)).get_by_text('attendant \u00b7 Disabled',exact=True)).to_be_visible()
    go('/pin');expect(page.get_by_label('Till user').locator('option',has_text='Amina')).to_have_count(0);page.get_by_label('Till user').select_option(owner_id);digits('1234');page.wait_for_url('**/sell')
    backend=books();before=len(backend['outbox']);state={'fail':True}
    def api(route):
@@ -61,7 +61,7 @@ with sync_playwright() as p:
     route.fulfill(status=200,content_type='application/json',body=json.dumps({'ok':True,'users':backend['users'],'shop_id':backend['shops'][0]['id'],'business_id':backend['shops'][0]['business_id']}))
    context.route('**/api/till/staff',api);page.evaluate("localStorage.setItem('duuka_device_token','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')")
    unlock(owner_id,'1234');page.wait_for_url('**/sell');page.get_by_role('link',name='More',exact=True).click();page.get_by_role('button',name='Users & PINs',exact=True).click();page.get_by_role('button',name='Disable Kojo',exact=True).click();expect(page.get_by_text('Test connection unavailable',exact=True)).to_be_visible();assert next(u for u in books()['users'] if u['id']==manager_id)['active']
-   page.get_by_role('button',name='Disable Kojo',exact=True).click();expect(page.locator('section').filter(has=page.get_by_role('heading',name='Kojo',exact=True)).get_by_text('manager Â· Disabled',exact=True)).to_be_visible()
+   page.get_by_role('button',name='Disable Kojo',exact=True).click();expect(page.locator('section').filter(has=page.get_by_role('heading',name='Kojo',exact=True)).get_by_text('manager \u00b7 Disabled',exact=True)).to_be_visible()
    final=books();assert len(final['outbox'])==before;assert next(p for p in final['products'] if p['name']=='Staff Sugar')['stock_qty']==17
    assert not errors,errors;assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
    assert all('"pin":' not in json.dumps(json.loads(e['payload'])) for e in final['outbox']);context.close()
