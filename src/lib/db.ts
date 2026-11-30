@@ -58,10 +58,15 @@ export interface Batch {
   id: string;
   shop_id: string;
   product_id: string;
-  warehouse_id: string;
+  warehouse_id: string | null;
   quantity: number;
   expiry_date: string | null;
   created_at: string;
+  ledger_tracked?: boolean;
+  batch_code?: string;
+  receive_id?: string;
+  unit_cost?: number;
+  manufactured_date?: string | null;
 }
 
 export interface Warehouse {
@@ -127,6 +132,7 @@ export interface SaleLine {
   unit_price: number;
   line_total: number;
   buying_price_snapshot: number;
+  batch_id?: string | null;
 }
 
 export interface Tender {
@@ -148,6 +154,8 @@ export interface StockMovement {
   user_id: string;
   created_at: string;
   ref_id: string;
+  batch_id?: string | null;
+  unit_cost?: number | null;
 }
 
 export interface DeniLedger {

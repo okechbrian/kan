@@ -1,3 +1,5 @@
+import {validateBatchSync,BatchLedgerError} from "./server-batches";
+import {validateBatchDates,batchBalance} from "./commerce/batch-ledger";
 import {createHash} from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { SYNC_TABLES, SYNC_TABLE_SET } from "./sync-tables";
@@ -29,7 +31,7 @@ function photoReference(id:string,image:string){return `/api/catalogue/photos/${
 /** Prefetch referenced IDs and batch inserts. No network/SQL is done per sale line. */
 async function bufferedClient(database: Tx, mutations: any[]) {
   const ids = new Map<string, Set<string>>(SYNC_TABLES.map((table) => [table, new Set<string>()]));
-  const references: Record<string, string> = { user_id: "users", product_id: "products", variant_of_id: "products", customer_id: "customers", shift_id: "shifts", sale_id: "sales", warehouse_id: "warehouses" };
+  const references: Record<string, string> = { user_id: "users", product_id: "products", variant_of_id: "products", customer_id: "customers", shift_id: "shifts", sale_id: "sales", warehouse_id: "warehouses",batch_id:"batches" };
   for (const mutation of mutations) {
     ids.get(mutation.table)!.add(mutation.row_id);
     for (const [field, table] of Object.entries(references)) if (typeof mutation.payload[field] === "string" && mutation.payload[field]) ids.get(table)!.add(mutation.payload[field]);
@@ -117,7 +119,7 @@ function scalarData(table: string, payload: Record<string, unknown>) {
   for (const [key, value] of Object.entries(payload)) {
     if (key === "photo_data") throw new SyncError("Private photo data is not a writable field");
     if (key === "__changed_fields") continue;
-    if (LOCAL_ONLY.has(key)) continue;
+    if (LOCAL_ONLY.has(key)||(table==="batches"&&key==="quantity")) continue;
     const field = schema.fields.find((f) => f.name === key && f.kind === "scalar");
     if (!field) throw new SyncError(`Unsupported field ${table}.${key}`);
     if (key === "warehouse_id" && value === "") { data[key] = null; continue; }
@@ -157,6 +159,7 @@ async function assertReferences(tx: Tx, table: string, row: any, identity: Ident
     const warehouse = await tx.warehouse.findUnique({ where: { id: row.warehouse_id } });
     if (!warehouse || warehouse.shop_id !== identity.shopId) throw new SyncError("Warehouse access denied", 403);
   }
+  if(row.batch_id){const batch=await tx.batch.findUnique({where:{id:row.batch_id}});if(!batch?.ledger_tracked||batch.shop_id!==identity.shopId||batch.product_id!==row.product_id)throw new SyncError("Batch access denied",403);}
   if (row.customer_id) {
     const customer = await tx.customer.findUnique({ where: { id: row.customer_id } });
     if (!customer || customer.shop_id !== identity.shopId) throw new SyncError("Customer access denied", 403);
@@ -178,7 +181,8 @@ async function assertReferences(tx: Tx, table: string, row: any, identity: Ident
   }
   if (table === "products" && (row.selling_price < 0 || row.buying_price < 0)) throw new SyncError("Invalid price");
   if (table === "shifts" && (!["open", "closed"].includes(row.status) || row.opening_float < 0 || (row.status === "closed" && (!Number.isSafeInteger(row.counted_cash) || row.counted_cash < 0 || !row.closed_at)))) throw new SyncError("Invalid shift");
-  if (table === "sale_lines" && (row.qty <= 0 || row.unit_price < 0 || row.line_total !== row.qty * row.unit_price)) throw new SyncError("Invalid sale line");
+  if (table === "sale_lines" && (row.qty <= 0 || row.unit_price < 0 || row.buying_price_snapshot<0 || row.line_total !== row.qty * row.unit_price)) throw new SyncError("Invalid sale line");
+  if(table==="stock_movements"&&row.unit_cost!=null&&row.unit_cost<0)throw new SyncError("Invalid unit cost");
   if (table === "tenders" && (!["cash", "mtn_momo", "airtel_money", "credit"].includes(row.method) || row.amount <= 0 || row.change < 0 || (row.method === "cash" && row.amount_tendered - row.amount !== row.change))) throw new SyncError("Invalid tender");
 }
 
@@ -206,6 +210,13 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
       const existing = await delegate.findUnique({ where: { id: m.row_id } });
       if (existing) await assertRowScope(tx, table, existing, identity);
       await assertReferences(tx, table, row, identity);
+      if(table==="batches"){
+       const effective={...existing,...row};
+       if(!existing&&!row.ledger_tracked)throw new SyncError("New batches require a ledger receipt");
+       if(effective.ledger_tracked){try{validateBatchDates(effective.manufactured_date?String(effective.manufactured_date instanceof Date?effective.manufactured_date.toISOString():effective.manufactured_date).slice(0,10):null,effective.expiry_date?String(effective.expiry_date instanceof Date?effective.expiry_date.toISOString():effective.expiry_date).slice(0,10):null,new Date(effective.created_at).toISOString());}catch{throw new SyncError("Invalid batch dates");}
+       if(typeof effective.receive_id!=="string"||!effective.receive_id||effective.receive_id.length>100||typeof effective.batch_code!=="string"||!effective.batch_code.trim()||effective.batch_code.length>80||!Number.isSafeInteger(effective.unit_cost)||effective.unit_cost<0)throw new SyncError("Invalid batch metadata");}
+       if(existing){for(const field of ['shop_id','product_id','warehouse_id','created_at','expiry_date','manufactured_date','unit_cost','batch_code','receive_id','ledger_tracked']){const canonical=(v:any)=>v instanceof Date?v.toISOString():['expiry_date','manufactured_date','created_at'].includes(field)&&v?new Date(v).toISOString():v??null;if(Object.hasOwn(row,field)&&canonical(row[field])!==canonical(existing[field]))throw new SyncError("Batch metadata is immutable",409);}}
+      }
       const data = scalarData(table, row);
       const patch: Record<string, unknown> = { ...data };
       if (existing && ["products", "customers"].includes(table) && row.__changed_fields !== undefined) {
@@ -226,6 +237,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
         const unchanged=(key:string)=>existing && effective[key]===existing[key];
         const validation=validateProduct({name:effective.name,unit:unchanged("unit")&&!(UNITS as readonly string[]).includes(effective.unit)?"pc":effective.unit,sellingPrice:unchanged("selling_price")&&effective.selling_price===0?1:effective.selling_price,buyingPrice:effective.buying_price,brand:effective.brand,barcode:unchanged("barcode")?"":effective.barcode,skuCode:unchanged("sku_code")?"":effective.sku_code,photoUrl:unchanged("photo_url")?"":effective.photo_url,reorderLevel:effective.reorder_level,fastMover:effective.is_fast_mover,expiryTracked:effective.expiry_tracked});
         if(!validation.ok)throw new SyncError(validation.error);
+        if(existing?.expiry_tracked&&!effective.expiry_tracked)throw new SyncError("Batch tracking cannot be disabled",409);
         if(existing&&effective.unit!==existing.unit&&(mutations.some(item=>["stock_movements","sale_lines"].includes(item.table)&&item.payload.product_id===row.id)||await database.stockMovement.count({where:{product_id:row.id}})||await database.saleLine.count({where:{product_id:row.id}})))throw new SyncError("Product unit is locked after stock or sales",409);
         if(existing&&(existing.variant_of_id??null)!==(effective.variant_of_id??null))throw new SyncError("Variant parent is immutable",409);
         if(effective.variant_of_id){const parent=await tx.product.findUnique({where:{id:effective.variant_of_id}});if(!parent||parent.id===row.id||parent.shop_id!==identity.shopId||parent.variant_of_id)throw new SyncError("Variant branch denied",403);}
@@ -279,6 +291,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   }
   await buffered.flush();
   tx = database;
+  try{await validateBatchSync(tx,identity.shopId,mutations);}catch(error){if(error instanceof BatchLedgerError)throw new SyncError(error.message,error.status);throw error;}
   const saleIds = new Set<string>(mutations.filter((m) => m.table === "sales" || m.table === "tenders" || m.table === "sale_lines" || (identity.actor?.role !== "owner" && ((m.table === "stock_movements" && m.payload.type === "sale") || (m.table === "deni_ledger" && m.payload.type === "sale_credit")))).map((m) => m.table === "sales" ? m.row_id : m.table === "stock_movements" ? m.payload.ref_id : m.payload.sale_id));
   const changedSales = saleIds.size ? await tx.sale.findMany({ where: { id: { in: Array.from(saleIds) } }, include: { tenders: true, sale_lines: true } }) : [];
   if (changedSales.length !== saleIds.size) throw new SyncError("Sale not found", 409);
@@ -346,6 +359,7 @@ export async function readShopSnapshot(tx: Tx, identity: Identity) {
   const saleIds = rows.sales.map((s) => s.id);
   rows.sale_lines = saleIds.length ? await tx.saleLine.findMany({ where: { sale_id: { in: saleIds } } }) : [];
   rows.tenders = saleIds.length ? await tx.tender.findMany({ where: { sale_id: { in: saleIds } } }) : [];
+  rows.batches=rows.batches.map(batch=>batch.ledger_tracked?{...batch,quantity:batchBalance(batch.id,rows.stock_movements)}:batch);
   rows.products=rows.products.map(({stock_qty,photo_data,...product})=>product);
   return rows;
 }

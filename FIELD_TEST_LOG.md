@@ -1,6 +1,6 @@
 # Seven real shop days — D60
 
-Status: active field gate; **0/7 verified**. Step 12 must wait. Real shop/branch,
+Status: deferred under D61; **0/7 verified**. The owner subsequently authorized Step 12 without field sign-off. Real shop/branch,
 keeper and dates are awaiting confirmation. Existing real trading days may be
 reviewed if supporting records exist; do not manufacture retrospective evidence.
 Resend remains deferred. Latest verified application: aa53c92.
@@ -53,5 +53,5 @@ All seven distinct real trading dates have evidence and keeper confirmation;
 cash/stock/deni/payment differences are explained and resolved; offline/sync and
 paper fallback issues are recorded; blocking field defects are fixed and checked;
 backups are safely retained; owner accepts the field result. Only then is K09.06
-field verified and Step 12 eligible for the next owner instruction. A quiet or
+field verified. D61 independently authorizes Step 12; it does not replace field evidence. A quiet or
 zero-sales trading day needs an honest keeper record; it cannot be invented.

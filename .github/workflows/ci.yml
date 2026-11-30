@@ -64,3 +64,4 @@ jobs:
           python scripts/check-branch-overview.py --base http://localhost:3100
           python scripts/check-catalogue.py --base http://localhost:3100
           python scripts/check-catalogue-import.py --base http://localhost:3100
+          python scripts/check-batches.py --base http://localhost:3100

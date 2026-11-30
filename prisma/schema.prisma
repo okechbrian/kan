@@ -219,6 +219,14 @@ model Batch {
   expiry_date  DateTime?
   created_at   DateTime  @default(now())
 
+  ledger_tracked Boolean @default(false)
+  batch_code String @default("")
+  receive_id String @default("")
+  unit_cost Int @default(0)
+  manufactured_date DateTime?
+  sale_lines SaleLine[]
+  stock_movements StockMovement[]
+
   shop      Shop       @relation(fields: [shop_id], references: [id])
   product   Product    @relation(fields: [product_id], references: [id])
   warehouse Warehouse? @relation(fields: [warehouse_id], references: [id])
@@ -438,6 +446,10 @@ model SaleLine {
   sale    Sale    @relation(fields: [sale_id], references: [id])
   product Product @relation(fields: [product_id], references: [id])
 
+  batch_id String?
+  batch Batch? @relation(fields: [batch_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@index([batch_id])
+
   @@index([sale_id])
   @@index([product_id])
 }
@@ -470,6 +482,11 @@ model StockMovement {
   shop    Shop    @relation(fields: [shop_id], references: [id])
   product Product @relation(fields: [product_id], references: [id])
   user    User    @relation(fields: [user_id], references: [id])
+
+  batch_id String?
+  batch Batch? @relation(fields: [batch_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unit_cost Int?
+  @@index([batch_id])
 
   @@index([shop_id])
   @@index([product_id])

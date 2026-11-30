@@ -1,70 +1,20 @@
 "use client";
-
-import { useEffect, useState } from "react";
-import { db, type Batch, type Product } from "../../lib/db";
-import { expiryStatus } from "../../lib/commerce/inventory";
-
-export function BatchList() {
-  const [batches, setBatches] = useState<Batch[]>([]);
-  const [products, setProducts] = useState<Record<string, Product>>({});
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    async function load() {
-      const [allBatches, allProducts] = await Promise.all([
-        db.batches.toArray(),
-        db.products.toArray(),
-      ]);
-      setBatches(allBatches);
-      setProducts(
-        allProducts.reduce<Record<string, Product>>((acc, product) => {
-          acc[product.id] = product;
-          return acc;
-        }, {})
-      );
-      setLoading(false);
-    }
-    void load();
-  }, []);
-
-  if (loading) return <p className="py-8 text-center text-sm text-gray-500">Loading...</p>;
-  if (batches.length === 0) {
-    return (
-      <p className="rounded-xl border border-dashed border-black/15 p-5 text-sm text-gray-500">
-        No batches yet. Receive goods with an expiry date to see them here.
-      </p>
-    );
-  }
-
-  return (
-    <div className="space-y-2">
-      {batches.map((batch) => {
-        const status = expiryStatus(batch.expiry_date ?? null);
-        const colour =
-          status === "expired"
-            ? "bg-red-100 text-red-800"
-            : status === "expiring"
-              ? "bg-amber-100 text-amber-900"
-              : "bg-kan-soft text-kan-dark";
-        return (
-          <div
-            key={batch.id}
-            className="flex items-center justify-between rounded-xl border border-black/10 bg-white p-3"
-          >
-            <div>
-              <p className="text-sm font-semibold">
-                {products[batch.product_id]?.name ?? batch.product_id}
-              </p>
-              <p className="text-xs text-gray-500">
-                {batch.quantity} on hand · {batch.expiry_date ?? "no expiry"}
-              </p>
-            </div>
-            <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${colour}`}>
-              {status}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
+import Link from "next/link";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {db,type Batch,type Product} from "../../lib/db";
+import {getCurrentUser} from "../../lib/session";
+import {hasPermission} from "../../lib/platform/access";
+import {expiryStatus} from "../../lib/commerce/inventory";
+import {batchBalance} from "../../lib/commerce/batch-ledger";
+import {adjustStock} from "../../lib/stock";
+import {ugx} from "../../lib/money";
+import {OnlinePill} from "../OnlinePill";
+export function BatchList(){
+ const [batches,setBatches]=useState<Batch[]>([]),[products,setProducts]=useState<Product[]>([]),[canManage,setCanManage]=useState(false),[status,setStatus]=useState(''),[loading,setLoading]=useState(true),[counting,setCounting]=useState<Batch|null>(null),[quantity,setQuantity]=useState(''),[reason,setReason]=useState(''),[query,setQuery]=useState('');const busy=useRef(false);
+ const load=useCallback(async()=>{try{const user=await getCurrentUser();if(!user)throw new Error('Unlock this till to view batches');const [lots,items,moves]=await Promise.all([db.batches.where('shop_id').equals(user.shopId).toArray(),db.products.where('shop_id').equals(user.shopId).toArray(),db.stock_movements.where('shop_id').equals(user.shopId).toArray()]);setBatches(lots.map(batch=>batch.ledger_tracked?{...batch,quantity:batchBalance(batch.id,moves)}:batch).sort((a,b)=>(a.expiry_date??'9999').localeCompare(b.expiry_date??'9999')||a.created_at.localeCompare(b.created_at)));setProducts(items);setCanManage(hasPermission(user.role,'manage_stock'));}catch(e){setBatches([]);setProducts([]);setStatus(e instanceof Error?e.message:'Could not load batches');}finally{setLoading(false);}},[]);
+ useEffect(()=>{void load();const refresh=()=>void load();window.addEventListener('kan-books',refresh);window.addEventListener('kan-session',refresh);return()=>{window.removeEventListener('kan-books',refresh);window.removeEventListener('kan-session',refresh);};},[load]);
+ async function saveCount(){if(!counting||busy.current)return;busy.current=true;try{if(!/^\d+$/.test(quantity))throw new Error('Count must be a whole number');const user=await getCurrentUser();if(!user)throw new Error('Unlock this till');await adjustStock({shopId:user.shopId,userId:user.userId,productId:counting.product_id,batchId:counting.id,countedQty:Number(quantity),reason});setCounting(null);setStatus('Batch count recorded. Stock ledger updated.');await load();}catch(e){setStatus(e instanceof Error?e.message:'Could not record count');}finally{busy.current=false;}}
+ if(loading)return <p>Loading batches…</p>;
+ const names=new Map(products.map(p=>[p.id,p]));const visible=batches.filter(b=>[names.get(b.product_id)?.name,b.batch_code].some(value=>(value??'').toLowerCase().includes(query.toLowerCase())));
+ return <div className="space-y-4"><OnlinePill/><p className="text-sm">Earliest valid expiry is allocated first. Expiry dates include that Uganda calendar day. Expired lots stay visible but are excluded from automatic sales; shortages stay unallocated. Do not sell expired goods.</p><Link href="/stock/receive" className="btn-primary">Receive batch goods</Link><label className="block text-sm font-bold">Find a batch<input className="input mt-1 min-h-[44px] w-full" value={query} onChange={e=>setQuery(e.target.value)}/></label>{!visible.length?<p className="rounded-xl border border-dashed p-5 text-sm">No matching batches. Receive goods and choose Track batches and expiry to record a lot.</p>:null}{visible.slice(0,100).map(batch=>{const state=expiryStatus(batch.expiry_date),product=names.get(batch.product_id);return <article key={batch.id} className="rounded-xl border border-navy/15 bg-white p-4 space-y-2"><h2 className="break-words font-bold">{product?.name??'Product'} · {batch.batch_code||'Legacy batch'}</h2>{!batch.ledger_tracked?<p className="text-sm">Legacy batch: no linked receipt ledger. Owner review required; quantity is not used for allocation.</p>:<>{batch.quantity<0?<p className="text-sm font-bold text-amber-800">Negative batch balance after stock movements. Review receipts and sales before recording a physical count.</p>:null}<p className="text-sm">{batch.quantity} {product?.unit??'units'} on hand · {state==='expired'?'Expired':state==='expiring'?'Expiring soon':state==='no_expiry'?'No expiry supplied':'In date'}</p><p className="text-sm">Production {batch.manufactured_date??'not supplied'} · expiry {batch.expiry_date??'not supplied'}</p>{canManage?<><p className="text-sm">Cost {ugx(batch.unit_cost??0)} each</p><button className="btn-secondary max-w-full break-all whitespace-normal" onClick={()=>{setCounting(batch);setQuantity(String(Math.max(0,batch.quantity)));setReason('');}}>Count {batch.batch_code}</button></>:null}</>}</article>})}{visible.length>100?<p className="text-sm">Showing 100 batches. Search by product or batch code to narrow the list.</p>:null}{products.filter(p=>p.expiry_tracked).map(p=>{const allocated=batches.filter(b=>b.product_id===p.id&&b.ledger_tracked).reduce((sum,b)=>sum+b.quantity,0),unallocated=p.stock_qty-allocated;return unallocated?<p key={p.id} className="rounded-xl bg-amber-50 p-3 text-sm">{p.name}: {unallocated} {p.unit} unallocated in the stock ledger. Review legacy stock or shortage records.</p>:null;})}{counting?<section className="rounded-xl border border-navy/15 bg-white p-4 space-y-3"><h2 className="break-words font-bold">Count batch {counting.batch_code}</h2><label className="block text-sm">Counted quantity<input className="input mt-1 min-h-[44px] w-full" inputMode="numeric" value={quantity} onChange={e=>setQuantity(e.target.value)}/></label><label className="block text-sm">Reason<input className="input mt-1 min-h-[44px] w-full" value={reason} onChange={e=>setReason(e.target.value)}/></label><button className="btn-primary" onClick={()=>void saveCount()}>Record batch count</button><button className="btn-secondary ml-2" onClick={()=>setCounting(null)}>Cancel count</button></section>:null}<p role="status" className="text-sm">{status}</p></div>;
 }

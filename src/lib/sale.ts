@@ -3,6 +3,7 @@ import { db } from "./db";
 import { generateId } from "./uuid";
 import { requireOwner, requireOpenShift } from "./session";
 import { syncNow } from "./sync";
+import {allocateBatches,batchBalance} from "./commerce/batch-ledger";
 import { expectedCash } from "./till";
 
 export type SaleLineInput = {
@@ -84,7 +85,7 @@ function validateSale(opts: RecordSaleOpts): number {
 
 export async function recordSale(
   opts: RecordSaleOpts
-): Promise<{ saleId: string; total: number; change: number }> {
+): Promise<{ saleId: string; total: number; change: number;warnings:string[] }> {
   const { shopId, shiftId, userId, lines, tenders, customerId, note } = opts;
 
   const total = validateSale(opts);
@@ -94,7 +95,7 @@ export async function recordSale(
     db.sale_lines,
     db.tenders,
     db.stock_movements,
-    db.products, db.shifts, db.users, db.shops, db.customers,
+    db.products, db.shifts, db.users, db.shops, db.customers,db.batches,
   ];
   if (tenders.some((t) => t.method === "credit")) {
     tables.push(db.deni_ledger);
@@ -103,6 +104,7 @@ export async function recordSale(
   const saleId = generateId();
   const now = new Date().toISOString();
   let cashChange = 0;
+  const warnings:string[]=[];
   const saleLines: {
     id: string;
     sale_id: string;
@@ -111,6 +113,7 @@ export async function recordSale(
     unit_price: number;
     line_total: number;
     buying_price_snapshot: number;
+    batch_id?:string|null;
   }[] = [];
   const stockMovements: {
     id: string;
@@ -122,6 +125,8 @@ export async function recordSale(
     user_id: string;
     created_at: string;
     ref_id: string;
+    batch_id?:string|null;
+    unit_cost?:number|null;
   }[] = [];
 
   await db.transaction("rw", tables, async () => {
@@ -139,27 +144,17 @@ export async function recordSale(
 
       if (actor?.role !== "owner" && line.unitPrice !== product.selling_price) throw new Error("Owner only: price override");
 
-      saleLines.push({
-        id: generateId(),
-        sale_id: saleId,
-        product_id: line.productId,
-        qty: line.qty,
-        unit_price: line.unitPrice,
-        line_total: line.unitPrice * line.qty,
-        buying_price_snapshot: product.buying_price,
-      });
+      const batches=product.expiry_tracked?await db.batches.where("product_id").equals(product.id).filter(b=>b.shop_id===shopId).toArray():[];
+      const movements=product.expiry_tracked?await db.stock_movements.where("product_id").equals(product.id).toArray():[];
+      for(const batch of batches)if(batch.ledger_tracked)batch.quantity=batchBalance(batch.id,movements)+stockMovements.filter(m=>m.batch_id===batch.id).reduce((sum,m)=>sum+m.qty_delta,0);
+      const allocation=product.expiry_tracked?allocateBatches(batches,line.qty,product.buying_price,now):{slices:[{batchId:null,qty:line.qty,cost:product.buying_price}],shortfall:0,expired:false};
+      if(allocation.expired)warnings.push(`${product.name}: expired batches were excluded. Do not sell expired goods.`);
+      if(allocation.shortfall)warnings.push(`${product.name}: ${allocation.shortfall} units recorded without a batch; review stock.`);
+      for(const slice of allocation.slices){
+       saleLines.push({id:generateId(),sale_id:saleId,product_id:line.productId,qty:slice.qty,unit_price:line.unitPrice,line_total:line.unitPrice*slice.qty,buying_price_snapshot:slice.cost,batch_id:slice.batchId});
+       stockMovements.push({id:generateId(),shop_id:shopId,product_id:line.productId,type:"sale",qty_delta:-slice.qty,reason:"",user_id:userId,created_at:now,ref_id:saleId,batch_id:slice.batchId,unit_cost:slice.cost});
+      }
 
-      stockMovements.push({
-        id: generateId(),
-        shop_id: shopId,
-        product_id: line.productId,
-        type: "sale" as const,
-        qty_delta: -line.qty,
-        reason: "",
-        user_id: userId,
-        created_at: now,
-        ref_id: saleId,
-      });
     }
 
     await db.sales.add({
@@ -215,6 +210,7 @@ export async function recordSale(
     }
 
     await db.stock_movements.bulkAdd(stockMovements);
+    for(const id of Array.from(new Set(stockMovements.map(m=>m.batch_id).filter((id):id is string=>!!id))))await db.batches.update(id,{quantity:batchBalance(id,await db.stock_movements.where("shop_id").equals(shopId).toArray())});
 
     for (const line of lines) {
       await db.products
@@ -228,7 +224,7 @@ export async function recordSale(
 
   void syncNow();
 
-  return { saleId, total, change: cashChange };
+  return { saleId, total, change: cashChange,warnings };
 }
 
 export async function recordDeniCollection(opts: {
@@ -256,7 +252,7 @@ export async function recordDeniCollection(opts: {
 export async function voidSale(opts: { saleId: string; reason: string; userId: string }): Promise<void> {
   const { saleId, reason, userId } = opts;
   if (!reason.trim()) throw new Error("Void reason is required");
-  await db.transaction("rw", [db.users, db.shops, db.sales, db.sale_lines, db.tenders, db.stock_movements, db.products, db.deni_ledger, db.customers, db.shifts, db.cash_movements], async () => {
+  await db.transaction("rw", [db.users, db.shops, db.sales, db.sale_lines, db.tenders, db.stock_movements, db.products, db.deni_ledger, db.customers, db.shifts, db.cash_movements,db.batches], async () => {
     const sale = await db.sales.get(saleId);
     if (!sale) throw new Error("Sale not found");
     await requireOwner(userId, sale.shop_id);
@@ -268,9 +264,10 @@ export async function voidSale(opts: { saleId: string; reason: string; userId: s
     for (const line of lines) {
       const product = await db.products.get(line.product_id);
       if (!product || product.shop_id !== sale.shop_id) throw new Error("Product not found");
-      await db.stock_movements.add({ id: generateId(), shop_id: sale.shop_id, product_id: line.product_id, type: "void", qty_delta: line.qty, reason: reason.trim(), user_id: userId, created_at: now, ref_id: saleId });
+      await db.stock_movements.add({ id: generateId(), shop_id: sale.shop_id, product_id: line.product_id, type: "void", qty_delta: line.qty, reason: reason.trim(), user_id: userId, created_at: now, ref_id: saleId,batch_id:line.batch_id??null,unit_cost:line.buying_price_snapshot });
       await db.products.update(product.id, { stock_qty: product.stock_qty + line.qty });
     }
+    for(const id of Array.from(new Set(lines.map(l=>l.batch_id).filter((id):id is string=>!!id))))await db.batches.update(id,{quantity:batchBalance(id,await db.stock_movements.where("shop_id").equals(sale.shop_id).toArray())});
     const credit = tenders.filter((t) => t.method === "credit").reduce((sum, t) => sum + t.amount, 0);
     if (credit && sale.customer_id) {
       const customer = await db.customers.get(sale.customer_id);

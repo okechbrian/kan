@@ -32,7 +32,7 @@ export function AlertsPanel() {
         }))
       );
       setBatches(
-        allBatches.map((batch) => ({
+        allBatches.filter(batch=>batch.ledger_tracked&&batch.quantity>0).map((batch) => ({
           id: batch.id,
           productId: batch.product_id,
           quantity: batch.quantity,

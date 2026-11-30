@@ -87,9 +87,9 @@ Browser profiles are disposable; downloaded private backup is removed on success
 | Matching Vercel production deployment | Required final READY/matching SHA/alias + deployed HTTP recovery gate; recorded in acceptance/backup-recovery on the commit |
 | Seven real shop days | **Pending — actual field test required** |
 
-## Real field checklist — active under D60
+## Real field checklist — deferred under D61
 
-D60 (2026-11-30) restores this as the active gate before Step 12, after Steps 10 and 11 were independently authorized and deployed. Track evidence in FIELD_TEST_LOG.md. No days are verified yet.
+D60 initially restored this gate; the owner subsequently authorized Step 12, and D61 defers the field days again without completion. Track evidence in FIELD_TEST_LOG.md. No days are verified yet.
 
 The owner and one keeper must select a real shop and start date. Enter actual
 products/prices, keep both a safe backup and the starting cash/stock record, and
@@ -107,5 +107,5 @@ paper. Never fabricate seven days by changing clocks or replaying fixtures.
 | 6 | Pending | Pending | Pending |
 | 7 | Pending | Pending | Pending |
 
-No full Step 09 field sign-off or Step 12 advancement follows from an automated
-pass. Resend live delivery remains separately deferred.
+No full Step 09 field sign-off follows from an automated
+pass. Step 12 is separately authorized by D61. Resend live delivery remains separately deferred.

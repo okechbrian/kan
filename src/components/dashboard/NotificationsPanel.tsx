@@ -47,7 +47,7 @@ export function NotificationsPanel() {
       }
 
       for (const e of expiryAlerts(
-        batches.map((b) => ({
+        batches.filter(b=>b.ledger_tracked&&b.quantity>0).map((b) => ({
           id: b.id,
           productId: b.product_id,
           quantity: b.quantity,

@@ -1,3 +1,4 @@
+import {ugandaDate,validBatchDate} from "./batch-ledger";
 export type Batch = {
   id: string;
   productId: string;
@@ -19,8 +20,9 @@ export function expiryStatus(
   today: Date = new Date(),
   soonDays = 30
 ): ExpiryStatus {
-  if (!expiryDate) return "no_expiry";
+  if (!expiryDate||!validBatchDate(expiryDate)) return "no_expiry";
   const expiry = new Date(`${expiryDate}T00:00:00Z`);
+  today=new Date(ugandaDate(today)+"T00:00:00Z");
   if (Number.isNaN(expiry.getTime())) return "no_expiry";
   const days = Math.floor((expiry.getTime() - today.getTime()) / DAY_MS);
   if (days < 0) return "expired";

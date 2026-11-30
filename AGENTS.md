@@ -1,6 +1,6 @@
 # AGENTS.md — rules for the coding agent
 
-**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 is verified deployed at 541f757. Step 08 physical Android/PC sync acceptance passed on 2026-11-30; see STEP08_DEVICE_ACCEPTANCE.md. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days remain pending until the field test. Step 10 is verified deployed at 09caa4f; see STEP10_CATALOGUE_ACCEPTANCE.md. Step 11 is verified deployed at aa53c92. D60 makes the seven real shop days (K09.06) the active gate; Step 12 must wait for their reconciled field sign-off. Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
+**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 is verified deployed at 541f757. Step 08 physical Android/PC sync acceptance passed on 2026-11-30; see STEP08_DEVICE_ACCEPTANCE.md. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days remain pending until the field test. Step 10 is verified deployed at 09caa4f; see STEP10_CATALOGUE_ACCEPTANCE.md. Step 11 is verified deployed at aa53c92. D61 authorizes Step 12 batch/expiry accounting while K09.06 seven real shop days remain deferred at 0 verified. D62 locks batch allocation/cost policy. Step 13 is not authorized. Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
 You are implementing **Kan**, an Uganda-first commerce platform built on the existing offline till. The former product name was Duuka; the till engine and its rules are preserved.
 
 Read these files before any code:
@@ -16,7 +16,7 @@ Read these files before any code:
 9. `SYNC.md` (from the old Phase 6)
 10. This file
 
-Work on **one release at a time**. Current authorized work is **D60 K09.06 seven real shop days and reconciliation**. Preserve the D51 audit safeguards in the till and sync; do not start another sequential step. Konna is a structural reference only: never copy its copy, branding, testimonials, numbers or legal text. Banking, crypto and AI are partner-or-defer — never simulated.
+Work on **one release at a time**. Current authorized work is **D61–62 Step 12 batch and expiry stock accounting**. Preserve the D51 audit safeguards in the till and sync; do not start another sequential step. Konna is a structural reference only: never copy its copy, branding, testimonials, numbers or legal text. Banking, crypto and AI are partner-or-defer — never simulated.
 
 ## Mission
 

@@ -58,7 +58,7 @@ export function LiveDashboardPanel() {
         sales: saleLikes,
         expenses,
         products,
-        batches: batches.map((b) => ({
+        batches: batches.filter(b=>b.ledger_tracked&&b.quantity>0).map((b) => ({
           id: b.id,
           productId: b.product_id,
           quantity: b.quantity,

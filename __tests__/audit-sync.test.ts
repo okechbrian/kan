@@ -182,6 +182,21 @@ describe("audit regression — server authorization and commit acknowledgements"
     const response=await POST(f.request([f.mutation("products","pack",product,"create-pack"),f.mutation("stock_movements","pack-opening",{shop_id:"shop-A",product_id:"pack",user_id:"owner",type:"receive",qty_delta:2},"opening-pack"),{...f.mutation("products","pack",{...product,unit:"kg"},"edit-pack"),op:"update"}]));
     expect(response.status).toBe(409);expect((await response.json()).acknowledged).toBeUndefined();expect(f.records().product.has("pack")).toBe(false);
   });
+  it("requires a matching immutable batch receipt and ignores uploaded batch quantities",async()=>{
+    const f=serverFixture(),at="2026-11-30T12:00:00.000Z",product={shop_id:"shop-A",name:"Batch milk",unit:"pc",selling_price:5000,buying_price:2000,expiry_tracked:true},batch={shop_id:"shop-A",product_id:"batch-product",warehouse_id:null,quantity:999,ledger_tracked:true,receive_id:"receipt",batch_code:"LOT",unit_cost:2000,manufactured_date:"2026-11-01",expiry_date:"2026-12-01",created_at:at},movement={shop_id:"shop-A",product_id:"batch-product",batch_id:"lot",type:"receive",qty_delta:2,unit_cost:2000,ref_id:"receipt",user_id:"owner",reason:"Receive",created_at:at};
+    const p=f.mutation("products","batch-product",product),b=f.mutation("batches","lot",batch),m=f.mutation("stock_movements","receipt-row",movement);
+    expect((await POST(f.request([p,b]))).status).toBe(409);expect(f.records().batch.size).toBe(0);
+    expect((await POST(f.request([p,b,m]))).status).toBe(200);expect(f.records().batch.get("lot").quantity).toBe(2);
+    expect((await POST(f.request([{...b,op:"update",payload:{...batch,quantity:777}}]))).status).toBe(200);expect(f.records().batch.get("lot").quantity).toBe(2);
+    expect((await POST(f.request([{...b,op:"update",payload:{...batch,unit_cost:100}}]))).status).toBe(409);expect(f.records().batch.get("lot").unit_cost).toBe(2000);
+  });
+  it("rejects forged lot costs, expired allocation and cross-branch lot references without acknowledgements",async()=>{
+    for(const kind of ['cost','expired','foreign']){
+     const f=serverFixture(),at="2026-11-30T12:00:00.000Z";f.records().product.set('p',{id:'p',shop_id:'shop-A',name:'Milk',unit:'pc',buying_price:2000,selling_price:5000});f.records().shift.set('shift',{id:'shift',shop_id:'shop-A',user_id:'owner',status:'open',opening_float:0});
+     f.records().batch.set('b',{id:'b',shop_id:kind==='foreign'?'shop-B':'shop-A',product_id:'p',quantity:2,ledger_tracked:true,receive_id:'r',batch_code:'LOT',unit_cost:2000,manufactured_date:null,expiry_date:new Date(kind==='expired'?'2026-11-29':'2026-12-01'),created_at:new Date(at)});f.records().stockMovement.set('r',{id:'r',shop_id:'shop-A',product_id:'p',batch_id:'b',type:'receive',qty_delta:2,unit_cost:2000,ref_id:'r',user_id:'owner',created_at:new Date(at)});
+     const response=await POST(f.request([f.mutation('sales','s',{shop_id:'shop-A',shift_id:'shift',user_id:'owner',customer_id:null,status:'completed',total:5000,created_at:at,void_reason:'',note:''}),f.mutation('sale_lines','l',{sale_id:'s',product_id:'p',batch_id:'b',qty:1,unit_price:5000,line_total:5000,buying_price_snapshot:kind==='cost'?1:2000}),f.mutation('tenders','t',{sale_id:'s',method:'cash',amount:5000,amount_tendered:5000,change:0}),f.mutation('stock_movements','sm',{shop_id:'shop-A',product_id:'p',batch_id:'b',type:'sale',qty_delta:-1,unit_cost:2000,ref_id:'s',user_id:'owner',reason:'',created_at:at})]));expect([403,409]).toContain(response.status);expect((await response.json()).acknowledged).toBeUndefined();expect(f.records().sale.size).toBe(0);expect(f.records().batch.get('b').quantity).toBe(2);
+    }
+  });
   it("keeps uploaded image bytes out of snapshots and serves them only to the paired branch",async()=>{
     const f=serverFixture();const image="data:image/jpeg;base64,/9j/AAAA";
     const product={id:"photo",shop_id:"shop-A",name:"Photo product",unit:"pc",selling_price:5000,buying_price:4000,photo_url:image};

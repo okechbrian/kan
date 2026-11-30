@@ -1,3 +1,4 @@
+import {batchBalance} from "./commerce/batch-ledger";
 import Dexie from "dexie";
 import {isPrivateProductPhoto,validProductPhoto} from "./commerce/catalogue";
 import { db } from "./db";
@@ -156,12 +157,13 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
           if (name === "users" && session?.userId === row.id && existing && ["pin_hash", "active", "role", "shop_id"].some((key) => row[key] !== existing[key])) changedSession = true;
           const incoming = { ...row };
           if (name === "products") {delete incoming.stock_qty;if(existing?.photo_url!==incoming.photo_url)incoming.photo_cache=uploadedPhotos.get(row.id)??"";}
-          if (name === "batches" && typeof incoming.expiry_date === "string") incoming.expiry_date = incoming.expiry_date.slice(0, 10);
+          if(name==="batches")for(const date of ["expiry_date","manufactured_date"])if(typeof incoming[date]==="string")incoming[date]=incoming[date].slice(0,10);
           await db.table(name).put({ ...existing, ...incoming });
           pulled++;
         }
       }
       for (const product of await db.products.where("shop_id").equals(shopId).toArray()) await db.products.update(product.id, { stock_qty: await recomputeStockQty(product.id) });
+      const batchMoves=await db.stock_movements.where("shop_id").equals(shopId).toArray();for(const batch of await db.batches.where("shop_id").equals(shopId).toArray())if(batch.ledger_tracked)await db.batches.update(batch.id,{quantity:batchBalance(batch.id,batchMoves)});
       for (const customer of await db.customers.where("shop_id").equals(shopId).toArray()) {
         const ledger = await db.deni_ledger.where("customer_id").equals(customer.id).toArray();
         await db.customers.update(customer.id, { balance: ledger.reduce((sum, entry) => sum + entry.amount, 0) });

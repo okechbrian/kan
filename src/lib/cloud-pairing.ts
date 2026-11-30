@@ -1,3 +1,4 @@
+import {batchBalance} from "./commerce/batch-ledger";
 import Dexie from "dexie";
 import { db, type Business, type Device } from "./db";
 import { SYNC_TABLES, REMOTE_TRANSACTION } from "./sync-tables";
@@ -35,8 +36,8 @@ export async function installCloudBranch(data: CloudPairing, expectedShop: strin
   for (const table of SYNC_TABLES) if (!Array.isArray(data.rows?.[table])) throw new Error("Incomplete branch snapshot");
   if (data.rows.shops.length !== 1 || data.rows.shops[0].id !== expectedShop || data.rows.shops[0].business_id !== data.business.id || data.rows.shops[0].currency !== "UGX") throw new Error("Wrong branch snapshot");
   const keys = new Map(SYNC_TABLES.map((name) => [name, new Set(data.rows[name].map((row) => row.id))]));
-  const refs: Record<string, typeof SYNC_TABLES[number]> = { user_id: "users", product_id: "products", variant_of_id: "products", customer_id: "customers", sale_id: "sales", shift_id: "shifts", warehouse_id: "warehouses" };
-  const money = new Set(["amount", "amount_tendered", "change", "balance", "total", "unit_price", "line_total", "opening_float", "expected_cash", "counted_cash", "variance", "selling_price", "buying_price", "buying_price_snapshot"]);
+  const refs: Record<string, typeof SYNC_TABLES[number]> = { user_id: "users", product_id: "products", variant_of_id: "products", customer_id: "customers", sale_id: "sales", shift_id: "shifts", warehouse_id: "warehouses",batch_id:"batches" };
+  const money = new Set(["amount", "amount_tendered", "change", "balance", "total", "unit_price", "line_total", "opening_float", "expected_cash", "counted_cash", "variance", "selling_price", "buying_price", "buying_price_snapshot","unit_cost","quantity"]);
   for (const table of SYNC_TABLES) for (const row of data.rows[table]) {
     if (typeof row.id !== "string") throw new Error("Invalid branch row");
     if (table === "users" ? row.business_id !== data.business.id || (row.shop_id !== null && row.shop_id !== expectedShop) :
@@ -53,7 +54,8 @@ export async function installCloudBranch(data: CloudPairing, expectedShop: strin
     (Dexie.currentTransaction as unknown as Record<string, unknown>)[REMOTE_TRANSACTION] = true;
     if (!options.preserveBooks) {
       await db.businesses.put(data.business);
-      for (const name of SYNC_TABLES) await db.table(name).bulkPut(data.rows[name]);
+      for (const name of SYNC_TABLES) await db.table(name).bulkPut(data.rows[name].map(row=>name==="batches"?{...row,expiry_date:row.expiry_date?.slice(0,10)??null,manufactured_date:row.manufactured_date?.slice(0,10)??null}:row));
+      for(const batch of data.rows.batches)if(batch.ledger_tracked)await db.batches.update(batch.id,{quantity:batchBalance(batch.id,data.rows.stock_movements)});
       for (const product of data.rows.products) await db.products.update(product.id, { stock_qty: await recomputeStockQty(product.id) });
       for (const customer of data.rows.customers) {
         const ledger = await db.deni_ledger.where("customer_id").equals(customer.id).toArray();

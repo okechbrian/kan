@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import {batchBalance,validateBatchDates} from "./commerce/batch-ledger";
 import {warmPhotosForBackup} from "./commerce/product-photo-cache";
 import {isPrivateProductPhoto,validProductPhoto} from "./commerce/catalogue";
 import { db, type OutboxItem } from "./db";
@@ -60,7 +61,7 @@ export function validateBackup(input: unknown): BackupData {
   const lookup = (table: string, id: string) => indexed.get(table)?.get(id);
   for (const name of BACKUP_TABLES) for (const row of data[name]) {
     if (name === "users" && (!businesses.has(row.business_id) || (row.shop_id && lookup("shops",row.shop_id)?.business_id !== row.business_id))) throw new Error("Foreign backup user");
-    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",variant_of_id:"products",customer_id:"customers",user_id:"users"})) {
+    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",variant_of_id:"products",batch_id:"batches",customer_id:"customers",user_id:"users"})) {
       if (!row[field]) continue;
       const parent=lookup(table,row[field]);
       if (!parent) throw new Error("Unknown backup reference");
@@ -68,6 +69,9 @@ export function validateBackup(input: unknown): BackupData {
       if (shop && (table === "users" ? parent.business_id !== lookup("shops",shop)?.business_id || (parent.shop_id && parent.shop_id !== shop) : parent.shop_id !== shop)) throw new Error("Foreign backup reference");
     }
   }
+  for(const batch of data.batches)if(batch.ledger_tracked){validateBatchDates(batch.manufactured_date??null,batch.expiry_date??null,batch.created_at);if(!batch.receive_id||!Number.isSafeInteger(batch.unit_cost)||batch.unit_cost<0)throw new Error("Invalid tracked batch");}
+  for(const row of [...data.stock_movements,...data.sale_lines])if(row.batch_id){const batch=lookup("batches",row.batch_id);if(!batch?.ledger_tracked||batch.product_id!==row.product_id||(row.unit_cost??row.buying_price_snapshot)!==batch.unit_cost)throw new Error("Backup batch product or cost mismatch");}
+  for(const batch of data.batches)if(batch.ledger_tracked){const receipts=data.stock_movements.filter((m:any)=>m.batch_id===batch.id&&m.type==="receive");if(receipts.length!==1||receipts[0].qty_delta<=0||receipts[0].ref_id!==batch.receive_id)throw new Error("Backup batch receipt mismatch");}
   const lines = new Map<string, any[]>(), tenders = new Map<string, any[]>();
   for (const row of data.sale_lines) lines.set(row.sale_id,[...(lines.get(row.sale_id) ?? []),row]);
   for (const row of data.tenders) tenders.set(row.sale_id,[...(tenders.get(row.sale_id) ?? []),row]);
@@ -109,6 +113,7 @@ export async function importBackup(input: unknown, options: { requireEmpty?: boo
       if (!Number.isSafeInteger(stock_qty)) throw new Error("Invalid restored stock");
       await db.products.update(product.id,{stock_qty});
     }
+    for(const batch of data.batches)if(batch.ledger_tracked)await db.batches.update(batch.id,{quantity:batchBalance(batch.id,data.stock_movements)});
     for (const customer of data.customers) {
       const balance=data.deni_ledger.filter((row: any) => row.customer_id === customer.id).reduce((sum: number,row: any) => sum+row.amount,0);
       if (!Number.isSafeInteger(balance)) throw new Error("Invalid restored balance");
