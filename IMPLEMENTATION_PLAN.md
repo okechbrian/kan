@@ -5,7 +5,7 @@
 
 Read with: `KAN_SCOPE.md`, `LOCKED_PLAN.md`, `DECISIONS.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `AGENTS.md`.
 
-Builder agent: implement **one release at a time**. Current work is D59 Step 11 bulk/branch catalogue import. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
+Builder agent: implement **one release at a time**. Current work is D60 K09.06 seven real shop days and reconciliation. Step 12 is gated by completed real field evidence. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
 
 ---
 
