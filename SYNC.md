@@ -162,6 +162,16 @@ Step 07 access freshness: returning to the tab, focusing it, or a native session
 
 ## Step 08 concurrency preflight and physical gate
 
+Completion update (2026-11-30): the bounded physical Android/PC drill passed,
+including offline receipt reload, concurrent cash sales, committed-response loss
+and exact replay, credit/collection/void/close convergence, cached PIN reset and
+disable/reactivation with retained pending IDs, negative-stock warning and
+foreign-branch isolation. Both native books and both generated cloud fixtures
+were removed only after reconciliation, with absence assertions. See
+STEP08_DEVICE_ACCEPTANCE.md for IDs, device versions and test methods. Earlier
+pending statements below are historical checkpoints. Fresh-device recovery and
+seven shop days remain Step 09; Resend remains deferred.
+
 Serializable Prisma P2034 conflicts return retryable 503 without acknowledgement. Local durable mutation IDs stay pending for the existing backoff/retry; business-policy conflicts remain 409. The new regression injects a write conflict after a write, verifies rollback/no acknowledgement, and retries the same ID exactly once. The isolated Neon/HTTP suite now has a two-connection pool and launches two device-token pushes concurrently, performs one explicit retry only for transient 503, replays the identical first batch and compares both snapshots. Its initial two units minus three cash units sold produces stock -1; credit/collection/void/close still reconcile to customer credit -2,000 and expected cash 67,000. This is automated API preflight, not two physical phones.
 
 Follow STEP08_DEVICE_ACCEPTANCE.md for the physical offline/reopen/concurrency/replay/PIN/void/close record. Step 08 remains incomplete until reconciled physical-device evidence is recorded; Step 09 is not unlocked by a green CI or token-based integration test.

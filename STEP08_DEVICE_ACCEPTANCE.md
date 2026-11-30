@@ -1,7 +1,8 @@
 # Step 08: physical two-device offline sync
 
-Status: **not field verified**. Automated tokens, fake IndexedDB, browser contexts
-and desktop viewport emulation do not satisfy this physical-device gate.
+Status: **physical Android/PC drill passed, 2026-11-30**. This used the actual
+Android phone and an independent native Chrome profile on the physical PC.
+Automated tokens or desktop viewport emulation alone do not satisfy this gate.
 Step 09 and the seven-shop-day checkpoint remain separate.
 
 ## Preparation
@@ -83,25 +84,45 @@ uploading (PIN proof is intentionally lost on a page reload).
 
 | Check | Required recorded result | Actual |
 |---|---|---|
-| Deployment | Main SHA, production URL, date/time in Uganda | Commerce: c20bbee; navigation fix: bc57d42; production kan-sme.vercel.app; 2026-11-30 |
-| Physical A | Model, OS, browser/version; phone or computer | TECNO CG7, Android 11, Chrome 158.0.8127.44; Commerce passed; USB reauthorization needed to finish |
+| Deployment | Main SHA, production URL, date/time in Uganda | Commerce: c20bbee; access/isolation/cleanup: d9e4aff (includes bc57d42 navigation fix); https://kan-sme.vercel.app; 2026-11-30 Africa/Kampala |
+| Physical A | Model, OS, browser/version; phone or computer | TECNO CG7, Android 11, Chrome 158.0.8127.44; actual viewport 360×680, DPR 3; passed |
 | Physical B | Model, OS, browser/version; independent storage | This Windows PC (build 26100), Chrome 158.0.8127.38, separate persistent headless profile |
-| Scope | Test business/branch IDs; two different device IDs (no tokens) | Isolated business 14dd84c5-361b-41a5-9763-32748c31bf41; branch c093a955-4974-45e9-aaac-80baa0673f55; 2 different devices, no merchant books |
+| Scope | Test business/branch IDs; two different device IDs (no tokens) | Isolated business 14dd84c5-361b-41a5-9763-32748c31bf41; branch c093a955-4974-45e9-aaac-80baa0673f55; devices 6d94a383-4992-4829-b85c-dbc3bce0f11b and 1e097315-1220-47bb-83cd-396f947cdb71; no merchant books |
 | Offline persistence | A receipt/ID survives physical offline reopen/unlock | Passed: Android Wi-Fi/mobile data off; receipt fdf08cc1-d835-4dc9-abe5-006b428e9aa6 survived offline page reload and PIN unlock |
 | Concurrency | A offline while B completes its sale; both UUIDs persist | Passed: PC sale d97f6db6-d170-474f-8b69-be6a7f661cae while phone offline; cloud showed only PC 5,000 until reconnect |
 | Replay | Same persisted IDs, exact counts; actual lost-ack evidence or unverified | Passed: test relay dropped committed Android HTTP response; all 4 queued IDs retained and replayed once, no duplicate sale/stock |
-| Cash convergence | 2 completed sales, UGX 15,000; stock -1 | Passed: identical native ledger rows on Android and PC; explicit visual low-stock check pending |
+| Cash convergence | 2 completed sales, UGX 15,000; stock -1 | Passed: identical native ledger rows; actual phone Low stock (1) and -1 pc verified and screenshot inspected |
 | Credit/collection | 5,000 → 3,000; stock -2 before void | Passed on actual Android/PC and cloud |
 | Owner void | 2 completed/1 voided; balance -2,000; stock -1 | Passed: owner void cc317732-a681-4858-a9dd-8e5b89fb98a7; no repeated reversal |
 | Close | A 62,000 / B 5,000; zero variance; both snapshots closed | Passed: both closed states/amounts identical; cloud overview 15,000 cash sales and 0 open shifts |
-| Access propagation | Reset and disable after refresh; pending rows retained | Pending |
-| Isolation | Other branch unchanged; till IDs/binding unchanged | Pending |
-| Cleanup | Disposable data/credentials retired only after evidence/backup | Pending |
-| Operator record | Executor/date and unresolved defects | Codex via authorized Android USB CDP and native desktop Chrome, 2026-11-30; access/isolation/cleanup pending |
+| Access propagation | Reset and disable after refresh; pending rows retained | Passed: old cached PIN works only before refresh; reset/disabled proof 401 without ack; disabled user removed; same pending shift retained and acknowledged after enable with different PIN |
+| Isolation | Other branch unchanged; till IDs/binding unchanged | Passed: foreign write 403/no ack; foreign query remains own-branch scoped; both bindings unchanged; control stock stays 10 |
+| Cleanup | Disposable data/credentials retired only after evidence/backup | Passed: no pending rows; both native fixture books/cookies and generated PC profile removed; both cloud businesses absent; private manifest deleted; original phone Wi-Fi/mobile data restored |
+| Operator record | Executor/date and unresolved defects | Codex via authorized Android USB CDP and native desktop Chrome, 2026-11-30; all bounded Step 08 checks passed; Step 09/Resend incomplete |
 
 Do not mark Step 08 complete until every required physical check has evidence
 and defects are fixed/retested. Keep this record free of secrets and customer
 personal data. Automated preflight results belong in HANDOFF.md and commit checks.
+
+## Final reconciliation and limits
+
+Original shifts: A `49bda4fa-2201-4af7-88d7-9ab38023dd03` closed at 62,000;
+B `0722bd9f-f08d-43a3-a1e0-220a12b5cbc1` closed at 5,000; both variance zero.
+Access used a no-sale zero-float shift `616e4eab-da37-4f8b-8aa5-b02ca9d76504`.
+Its mutation `8610ea97-f3e1-47d1-9eea-e6641a350e04` stayed pending while disabled
+and was acknowledged after reactivation; that shift closed at zero. A separate
+no-sale owner shift `d376985d-0be2-406b-87fa-b325fba4e24c` found during final
+reconciliation was closed at zero through the UI. All four closed shifts matched
+on both devices with zero variance and expected cash summing to 67,000.
+
+USB reauthorization, a phone foreground overlay and harness navigation/assertion
+errors interrupted earlier attempts. They are not passes. The corrected final
+access and cleanup stages passed without repeating commerce mutations. The lost
+acknowledgement was a controlled test relay drop after a real server commit;
+it was not a naturally occurring carrier outage. The PC cache-access subcheck
+used Chrome's network disconnection on the real PC. Headless native desktop
+Chrome was used, not a second emulated phone. Fresh-device restore and seven
+real shop days remain Step 09; Resend remains deferred.
 
 ## Opt-in physical harness
 
