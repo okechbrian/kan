@@ -45,7 +45,12 @@ with sync_playwright() as p:
             page = context.new_page()
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
-            page.goto(args.base + '/app/workspace', wait_until='networkidle')
+            page.goto(args.base + '/setup', wait_until='networkidle')
+            page.get_by_role('button', name='Join existing shop', exact=True).click()
+            expect(page.get_by_role('heading', name='Connect an existing branch', exact=True)).to_be_visible()
+            expect(page.get_by_placeholder('Owner PIN', exact=True)).to_have_count(0)
+            page.screenshot(path=os.path.join(os.environ.get('TEMP','/tmp'),f'kan-connect-entry-{width}.png'),full_page=True)
+            page.get_by_role('link', name='Open owner workspace', exact=True).click()
             expect(page.get_by_role('link', name='Connect till', exact=True)).to_be_visible()
             page.get_by_role('link', name='Connect till', exact=True).click()
             expect(page.get_by_label('Owner PIN', exact=True)).to_be_visible()

@@ -240,6 +240,18 @@ describe("audit regression — server authorization and commit acknowledgements"
     expect(await result.json()).not.toHaveProperty("acknowledged");
     expect(f.records().customer.size).toBe(0);
   });
+  it("reports a serializable write conflict as retryable without acknowledging writes", async () => {
+    const f=serverFixture();
+    f.tx.customer.createMany.mockImplementationOnce(async ({data}:any) => {f.records().customer.set(data[0].id,data[0]);throw Object.assign(new Error("Concurrent write"),{code:"P2034"});});
+    const mutation=f.mutation("customers","one",{shop_id:"shop-A",name:"One"});
+    const failed=await POST(f.request([mutation]));
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).not.toHaveProperty("acknowledged");
+    expect(f.records().customer.size).toBe(0);
+    const retry=await POST(f.request([mutation]));expect(retry.status).toBe(200);
+    expect((await retry.json()).acknowledged).toEqual([mutation.id]);
+    expect(f.records().customer.size).toBe(1);
+  });
   it("applies only changed catalogue fields so receiving cannot undo a newer name", async () => {
     const f=serverFixture();
     f.records().product.set("p",{id:"p",shop_id:"shop-A",name:"New remote name",selling_price:5000,buying_price:4000});

@@ -1,6 +1,6 @@
 # Locked plan — Kan
 
-**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 owner branch overview is active, one step at a time; Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
+**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 is verified deployed at 541f757. Step 08 physical two-device offline sync acceptance is active, one step at a time; Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
 **Date locked:** 2026-11-24 (supersedes the Duuka-only plan of 2026-09-02)
 **Authoritative scope:** [KAN_SCOPE.md](KAN_SCOPE.md) · **Decisions:** [DECISIONS.md](DECISIONS.md) D40–D47
 **Read with:** `PRODUCT_VISION.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `IMPLEMENTATION_PLAN.md`.

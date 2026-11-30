@@ -31,7 +31,7 @@ async function handle(req: Request, push: boolean) {
   } catch (error) {
     if (error instanceof SyncError) return NextResponse.json({ error: error.message }, { status: error.status });
     const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-    if (["P1001", "P1002", "P1008", "P1017", "P2024", "P2028"].includes(code)) return NextResponse.json({ error: "Sync temporarily unavailable; changes are still pending", code }, { status: 503 });
+    if (["P1001", "P1002", "P1008", "P1017", "P2024", "P2028", "P2034"].includes(code)) return NextResponse.json({ error: "Sync temporarily unavailable; changes are still pending", code }, { status: 503 });
     return NextResponse.json({ error: "Sync not committed; retry pending changes" }, { status: 409 });
   }
 }

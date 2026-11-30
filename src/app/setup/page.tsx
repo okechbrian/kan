@@ -24,8 +24,6 @@ export default function SetupPage() {
   const [createPin, setCreatePin] = useState("");
   const [createMomo, setCreateMomo] = useState("");
 
-  const [joinCode, setJoinCode] = useState("");
-  const [joinPin, setJoinPin] = useState("");
 
   const handleCreate = async () => {
     if (loading) return;
@@ -145,114 +143,6 @@ export default function SetupPage() {
     }
   };
 
-  const handleJoin = async () => {
-    if (loading) return;
-    if (!joinCode.trim() || joinPin.length < 4) {
-      setError("Enter shop code and PIN.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-
-    try {
-      const pinHash = await hashPin(joinPin);
-
-      const res = await fetch("/api/pair/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          shopCode: joinCode.trim().toUpperCase(),
-          pinHash,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || "Failed to join");
-        return;
-      }
-
-      const { shop, user, token, snapshot } = data;
-
-      const businessId = shop.business_id || shop.id;
-      await db.businesses.put({
-        id: businessId,
-        name: shop.name,
-        created_at: new Date().toISOString(),
-        server_updated_at: new Date().toISOString(),
-      });
-
-      await db.shops.put({
-        id: shop.id,
-        business_id: businessId,
-        name: shop.name,
-        shop_code: shop.shop_code,
-        momo_number: shop.momo_number ?? "",
-        currency: "UGX",
-        active: true,
-        server_updated_at: new Date().toISOString(),
-      });
-
-      await db.users.put({
-        id: user.id,
-        business_id: businessId,
-        shop_id: shop.id,
-        name: user.name,
-        role: user.role,
-        pin_hash: pinHash,
-        active: true,
-        server_updated_at: new Date().toISOString(),
-      });
-
-      if (snapshot?.products) {
-        for (const p of snapshot.products) await db.products.put(p);
-      }
-      if (snapshot?.customers) {
-        for (const c of snapshot.customers) await db.customers.put(c);
-      }
-      if (snapshot?.users) {
-        for (const u of snapshot.users) {
-          const existing = await db.users.get(u.id);
-          if (!existing) await db.users.put(u);
-        }
-      }
-      if (snapshot?.shifts) {
-        for (const s of snapshot.shifts) await db.shifts.put(s);
-      }
-      if (snapshot?.sales) {
-        for (const s of snapshot.sales) await db.sales.put(s);
-      }
-      if (snapshot?.sale_lines) {
-        for (const sl of snapshot.sale_lines) await db.sale_lines.put(sl);
-      }
-      if (snapshot?.tenders) {
-        for (const t of snapshot.tenders) await db.tenders.put(t);
-      }
-      if (snapshot?.stock_movements) {
-        for (const sm of snapshot.stock_movements)
-          await db.stock_movements.put(sm);
-      }
-      if (snapshot?.deni_ledger) {
-        for (const dl of snapshot.deni_ledger) await db.deni_ledger.put(dl);
-      }
-      if (snapshot?.cash_movements) {
-        for (const cm of snapshot.cash_movements)
-          await db.cash_movements.put(cm);
-      }
-
-      await setSession(user.id, shop.id);
-      setDeviceToken(token);
-      bindDeviceShop(shop.id);
-      router.push("/pin");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to join");
-    } finally {
-      setLoading(false);
-    }
-  };
-
   if (shopCode) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-kan-navy p-4">
@@ -263,14 +153,13 @@ export default function SetupPage() {
           />
           <h1 className="mb-2 text-xl font-bold text-kan-navy">Shop created</h1>
           <p className="mb-4 text-sm text-kan-navy/65">
-            Share this code with other devices to join:
+            Shop reference code:
           </p>
           <p className="ugx-amount mb-4 rounded-xl bg-kan-navy px-4 py-3 font-mono text-2xl font-bold tracking-wider text-kan-teal">
             {shopCode}
           </p>
           <p className="mb-5 text-xs text-kan-navy/65">
-            This phone is the till for this shop. To watch from a laptop or pair
-            a second phone, open Kan and join with this code.
+            This device keeps this shop’s books. Connect another cloud till from your owner workspace using an empty browser profile; keep existing books and backups.
           </p>
           <button
             type="button"
@@ -377,47 +266,11 @@ export default function SetupPage() {
         )}
 
         {mode === "join" && (
-          <div className="space-y-3">
-            <h2 className="text-center text-base font-bold text-kan-navy">
-              Join shop
-            </h2>
-            <input
-              type="text"
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="Shop code (e.g. NATE-4K2P)"
-              className="w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-2.5 text-center font-mono text-sm font-bold text-kan-navy outline-none focus:border-kan-navy"
-            />
-            <input
-              type="password"
-              value={joinPin}
-              onChange={(e) =>
-                setJoinPin(e.target.value.replace(/\D/g, "").slice(0, 6))
-              }
-              placeholder="Owner PIN"
-              className="w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-2.5 text-sm text-kan-navy outline-none focus:border-kan-navy"
-            />
-            {error && (
-              <p className="text-xs font-semibold text-red-600">{error}</p>
-            )}
-            <button
-              type="button"
-              onClick={handleJoin}
-              disabled={loading}
-              className="min-h-[48px] w-full rounded-xl bg-kan-navy py-3 font-bold text-kan-white active:opacity-90 disabled:opacity-50"
-            >
-              {loading ? "Joining..." : "Join shop"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("choose");
-                setError("");
-              }}
-              className="w-full text-sm font-semibold text-kan-navy/65"
-            >
-              Back
-            </button>
+          <div className="space-y-4">
+            <h2 className="text-center text-base font-bold text-kan-navy">Connect an existing branch</h2>
+            <p className="text-sm text-kan-navy/75">Sign in to your owner workspace, choose your branch and use Connect till. Keep existing books on this device; use an empty browser profile for another branch.</p>
+            <Link href="/app/workspace" className="btn-primary w-full">Open owner workspace</Link>
+            <button type="button" className="btn-secondary w-full" onClick={()=>{setMode("choose");setError("");}}>Back</button>
           </div>
         )}
       </div>

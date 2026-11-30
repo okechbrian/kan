@@ -7,6 +7,8 @@ import { writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashPin } from "../src/lib/pin";
+import { POST as legacyJoin } from "../src/app/api/pair/join/route";
+import { POST as legacyRotate } from "../src/app/api/pair/rotate-code/route";
 
 // Opt in explicitly: this creates isolated records in the configured database and
 // deletes only the generated IDs below. Normal unit/CI runs never touch a cloud DB.
@@ -54,7 +56,7 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     const connection = new URL(process.env.DATABASE_URL);
     connection.searchParams.set("connect_timeout", "20");
     connection.searchParams.set("pool_timeout", "20");
-    connection.searchParams.set("connection_limit", "1");
+    connection.searchParams.set("connection_limit", "2");
     connection.searchParams.set("socket_timeout", "15");
     process.env.DATABASE_URL = connection.toString();
     const instrumented = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
@@ -69,7 +71,7 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
       await tx.user.createMany({data:[{id:userA,business_id:businessA,shop_id:null,name:"Audit owner A",role:"owner",pin_hash:pinHash},{id:userB,business_id:businessB,shop_id:null,name:"Audit owner B",role:"owner",pin_hash:pinHash}]});
       await tx.device.createMany({data:[{id:id("device-A"),shop_id:shopA,token:tokenA,name:"Audit A"},{id:id("device-A2"),shop_id:shopA,token:tokenA2,name:"Audit A2"},{id:id("device-B"),shop_id:shopB,token:tokenB,name:"Audit B"}]});
       await tx.product.createMany({data:[{id:productA,shop_id:shopA,name:"Audit sugar",unit:"pc",selling_price:5000,buying_price:4000},{id:productB,shop_id:shopB,name:"Audit soap",unit:"pc",selling_price:3500,buying_price:2500}]});
-      await tx.stockMovement.createMany({data:[{id:id("opening-A"),shop_id:shopA,product_id:productA,type:"receive",qty_delta:20,user_id:userA},{id:id("opening-B"),shop_id:shopB,product_id:productB,type:"receive",qty_delta:10,user_id:userB}]});
+      await tx.stockMovement.createMany({data:[{id:id("opening-A"),shop_id:shopA,product_id:productA,type:"receive",qty_delta:2,user_id:userA},{id:id("opening-B"),shop_id:shopB,product_id:productB,type:"receive",qty_delta:10,user_id:userB}]});
       await tx.shift.create({data:{id:shiftA,shop_id:shopA,user_id:userA,opening_float:50000,opened_at:new Date(now)}});
       await tx.customer.create({data:{id:customerA,shop_id:shopA,name:"Audit customer"}});
     },{timeout:30000});
@@ -102,15 +104,35 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     }finally{await prisma.$disconnect();vi.restoreAllMocks();}
   },180000);
 
-  it("isolates tokens and persists both devices' sales exactly once",async()=>{
+  it("concurrently syncs two tills, replays exactly once and permits negative stock",async()=>{
+    const branch=await prisma.shop.findUniqueOrThrow({where:{id:shopA}});
+    const devicesBefore=await prisma.device.count({where:{shop_id:shopA}});
+    for(const [path,handler] of [["join",legacyJoin],["rotate-code",legacyRotate]] as const){
+      const request=new Request(new URL(`/api/pair/${path}`,remote??"http://localhost"),{method:"POST",headers:{authorization:`Bearer ${tokenA}`,"Content-Type":"application/json"},body:JSON.stringify({shopCode:branch.shop_code,shopId:shopA,pinHash:await hashPin("5678")})});
+      const response=await(remote?fetch(request):handler(request));expect(response.status).toBe(410);
+      const body=await response.json();expect(body).not.toHaveProperty("token");expect(body).not.toHaveProperty("snapshot");
+    }
+    expect(await prisma.device.count({where:{shop_id:shopA}})).toBe(devicesBefore);
+    expect((await prisma.shop.findUniqueOrThrow({where:{id:shopA}})).shop_code).toBe(branch.shop_code);
     expect((await push([mutation("devices",id("forged"),{shop_id:shopB,token:"forged",name:"Blocked"})])).status).toBe(400);
     const first=saleBatch(2),second=saleBatch(1);
-    for(const [batch,token] of [[first.batch,tokenA],[second.batch,tokenA2],[first.batch,tokenA]] as const){
-      const response=await push(batch,token);const body=await response.json();expect(body,JSON.stringify(body)).toHaveProperty("acknowledged");expect(response.status).toBe(200);
+    const attempts=[[first.batch,tokenA],[second.batch,tokenA2]] as const;
+    const responses=await Promise.all(attempts.map(([batch,token])=>push(batch,token)));
+    for(let index=0;index<responses.length;index++){
+      const response=responses[index].status===503?await push(...attempts[index]):responses[index];
+      const body=await response.json();expect(body,JSON.stringify(body)).toHaveProperty("acknowledged");expect(response.status).toBe(200);
     }
+    // Reuse the exact first batch as a lost-ack replay, never regenerate IDs.
+    expect((await push(first.batch,tokenA)).status).toBe(200);
     const response=await pull();expect(response.status).toBe(200);const snapshot=await response.json();
     expect(snapshot.rows.sales).toHaveLength(2);
-    expect(snapshot.rows.stock_movements.reduce((sum:number,row:any)=>sum+row.qty_delta,0)).toBe(17);
+    expect(snapshot.rows.stock_movements.reduce((sum:number,row:any)=>sum+row.qty_delta,0)).toBe(-1);
+    const secondSnapshot=await(await pull(tokenA2)).json();
+    for(const table of ["sales","sale_lines","tenders","stock_movements","deni_ledger","shifts"]){
+      const sorted=(rows:any[])=>[...rows].sort((a,b)=>a.id.localeCompare(b.id));
+      expect(sorted(secondSnapshot.rows[table])).toEqual(sorted(snapshot.rows[table]));
+    }
+    expect(await prisma.sale.count({where:{shop_id:shopA}})).toBe(2);
     expect(snapshot.rows.products.every((row:any)=>row.shop_id===shopA)).toBe(true);
     const other=await (await pull(tokenB)).json();expect(other.rows.sales).toHaveLength(0);
     expect(other.rows.stock_movements.reduce((sum:number,row:any)=>sum+row.qty_delta,0)).toBe(10);
@@ -153,6 +175,6 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
     const snapshot=await (await pull(tokenA2)).json();
     expect(snapshot.rows.shifts[0].status).toBe("closed");expect(snapshot.rows.shifts[0].expected_cash).toBe(67000);
     expect(snapshot.rows.sales.find((row:any)=>row.id===credit.saleId).status).toBe("voided");
-    expect(snapshot.rows.stock_movements.reduce((sum:number,row:any)=>sum+row.qty_delta,0)).toBe(17);
+    expect(snapshot.rows.stock_movements.reduce((sum:number,row:any)=>sum+row.qty_delta,0)).toBe(-1);
   },180000);
 });

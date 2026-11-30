@@ -438,3 +438,7 @@ The shared implementation grants in `src/lib/platform/access.ts` supersede earli
 `/app/shops`: cloud owner account boundary, today in Uganda, all-branch/one-branch selector, total sales/count and cash/MTN/Airtel/new-credit breakdown, per-branch totals including empty branches and open shift count. A successful read shows retrieval time; loading/failure/signed-out/forbidden/empty states have clear next actions and never show invented zero balances. Refresh fetches a new snapshot. Workspace and Shops navigation link here; Branch settings stays available separately. Legacy `/shops` redirects here, without switching the local till. Native employees are denied before cloud panel loading and on the server. Phone-first high contrast uses existing Kan tokens.
 
 Step 07 access freshness: returning to the tab, focusing it, or a native session event clears the displayed snapshot and rechecks the current cloud session. Fetches have a 35-second client deadline and consume error bodies; a failed request shows retry guidance rather than stale totals.
+
+## Step 08 safe second-device entry
+
+Setup → Join existing shop now explains the owner-account connection and links to `/app/workspace`; it no longer asks for a shop code/PIN or runs the partial legacy importer. Workspace → Connect till remains the existing authenticated atomic connection flow. The shop-created screen displays a reference code without advertising it as a pairing credential. Existing books/paired credentials and offline sales are unchanged. See STEP08_DEVICE_ACCEPTANCE.md for the physical drill.

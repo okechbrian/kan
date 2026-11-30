@@ -265,3 +265,7 @@ The owner email session reads today's per-branch and combined completed-sale tot
 Selecting a cloud branch never changes a native session, paired device token, outbox, stock or any IndexedDB books. `/shops` routes to the cloud overview instead of rebinding the till. The existing local dashboard/reports remain selected-till tools. Offline unsent sales are excluded until uploaded; the overview displays its Uganda business day and retrieval time and requires Refresh for newer totals. No automatic all-branch book replication is introduced.
 
 Step 07 access freshness: returning to the tab, focusing it, or a native session event clears the displayed snapshot and rechecks the current cloud session. Fetches have a 35-second client deadline and consume error bodies; a failed request shows retry guidance rather than stale totals.
+
+## Step 08 device-issuance safeguard
+
+An offline cached PIN verifier or device token must not serve as proof of business ownership for issuing another device or rotating pairing codes. The legacy join/rotation shortcuts are retired. Additional cloud tills use the existing owner account session plus owner PIN and atomic branch installer. Attendant daily unlock remains PIN-only/offline; no employee email requirement is introduced. Existing standalone books and device credentials remain usable, but migration of an old branch without an owner account must be explicit rather than bypassing account authorization.
