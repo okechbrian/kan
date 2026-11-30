@@ -31,7 +31,7 @@ with sync_playwright() as p:
     expect(page.get_by_role('button',name='Receipt',exact=True)).to_be_visible()
    go('/setup');page.get_by_role('button',name='Create new shop',exact=True).click()
    page.get_by_placeholder('Your name',exact=True).fill('Staff Owner');page.get_by_placeholder('Shop name (e.g. Entebbe Main)').fill('Staff Test Shop');page.get_by_placeholder('Owner PIN (4-6 digits)').fill('1234')
-   page.get_by_role('button',name='Create shop',exact=True).click();expect(page.get_by_text('Shop created',exact=True)).to_be_visible();page.get_by_role('button',name='Continue to till').click();digits('1234');open_till()
+   page.get_by_role('button',name='Create shop',exact=True).click();expect(page.get_by_text('Shop created',exact=True)).to_be_visible();page.get_by_role('button',name='Continue to till').click();digits('1234');page.wait_for_url('**/shift/open');page.get_by_role('link',name='More tools',exact=True).click();page.get_by_role('button',name='Users & PINs',exact=True).click();expect(page.get_by_role('heading',name='Users & PINs',exact=True)).to_be_visible();page.get_by_role('link',name='Back to till',exact=True).click();page.get_by_role('link',name='Sell',exact=True).click();open_till()
    go('/app/products');page.get_by_label('Product name',exact=True).fill('Staff Sugar');page.get_by_label('Buy (UGX)',exact=True).fill('4000');page.get_by_label('Sell (UGX)',exact=True).fill('5000');page.get_by_label('Opening qty',exact=True).fill('20');page.get_by_role('button',name='Save product',exact=True).click();expect(page.get_by_text('Product added.',exact=True)).to_be_visible()
    go('/sell');sale(1)
    go('/settings/users')

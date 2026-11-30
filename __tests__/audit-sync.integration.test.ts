@@ -27,13 +27,15 @@ describe.skipIf(process.env.KAN_SYNC_INTEGRATION !== "1")("isolated Postgres syn
   async function measured(label: string, request: () => Promise<Response>) {
     const started = Date.now(), first = queryDurations.length;
     const response = await request();
-    const body = await response.clone().json();
+    // Read the transport once. Each concurrent caller receives its own fresh
+    // assertion response rather than sharing a streamed diagnostic clone.
+    const body = await response.json();
     if (process.env.KAN_SYNC_PROFILE === "1" || response.status >= 500) {
       const durations = queryDurations.slice(first);
       // Never print SQL, parameters, tokens, or transaction payloads.
       console.info(JSON.stringify({ sync: label, status: response.status, code: body.code, elapsedMs: Date.now() - started, ...(remote ? {transport:"http"} : {queries:durations.length,databaseMs:durations.reduce((a, b) => a + b, 0)}) }));
     }
-    return response;
+    return new Response(JSON.stringify(body), { status: response.status, headers: response.headers });
   }
   const push=async(mutations:unknown[],token=tokenA)=>measured("push",()=>{
     const request=new Request(new URL("/api/sync",remote ?? "http://localhost"),{method:"POST",headers:{authorization:`Bearer ${token}`,...(remote?{origin:new URL(remote).origin}:{})},body:JSON.stringify({mutations,actor:{id:userA,pin:"5678"}})});

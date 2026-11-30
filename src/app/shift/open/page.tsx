@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { db } from "../../../lib/db";
 import { getCurrentUser } from "../../../lib/session";
@@ -85,6 +86,7 @@ export default function ShiftOpenPage() {
         >
           {saving ? "Opening..." : "Open till"}
         </button>
+        <Link href="/more" className="btn-secondary mt-3 w-full">More tools</Link>
       </div>
     </main>
   );
