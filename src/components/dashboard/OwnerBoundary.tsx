@@ -8,7 +8,7 @@ import type { Permission } from "../../lib/platform/access";
 import { getCurrentUser } from "../../lib/session";
 
 const AUTH_ROUTES = new Set(["/app/sign-in", "/app/signup", "/app/forgot-password", "/app/reset-password"]);
-const ACCOUNT_ROUTES = new Set(["/app/business/create", "/app/business/branch", "/app/business/pair", "/app/billing", "/app/workspace"]);
+const ACCOUNT_ROUTES = new Set(["/app/business/create", "/app/business/branch", "/app/business/pair", "/app/billing", "/app/workspace", "/app/shops"]);
 
 export function OwnerBoundary({ children }: { children: ReactNode }) {
   const path = usePathname();

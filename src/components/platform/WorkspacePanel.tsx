@@ -60,6 +60,7 @@ export function WorkspacePanel() {
     {state === "logout-error" ? <p role="alert">Could not sign out. Check your connection and try again.</p> : null}
     <section className="card space-y-4" aria-labelledby="workspace-branches">
       <h2 id="workspace-branches" className="text-xl font-bold">Your branches</h2>
+      <Link href="/app/shops" className="btn-secondary">View branch overview</Link>
       {workspace.shops.length ? workspace.shops.map((shop) => <article key={shop.id} className="rounded-xl border border-navy/15 p-4"><h3 className="break-words font-bold">{shop.name}</h3><p className="text-sm text-navy/70">Currency: {shop.currency}</p>{workspace.account.role === "owner" ? <Link href={`/app/business/pair?shop=${encodeURIComponent(shop.id)}`} className="btn-primary mt-3">Connect till</Link> : null}</article>) : <p>No branch is available. Open branch settings to finish your business setup.</p>}
       {workspace.account.role === "owner" ? <Link href="/app/business/branch" className="btn-secondary">View branch settings</Link> : null}
     </section>

@@ -1,12 +1,4 @@
-import { SimplePage } from "../../../components/dashboard/SimplePage";
+import { BranchOverviewPanel } from "../../../components/platform/BranchOverviewPanel";
 
-export default function ShopsPage() {
-  return (
-    <SimplePage
-      title="Shops"
-      description="One owner, many shops, each with its own stock and till."
-      message="One shop connected. Add branches when the platform opens."
-      state="soon"
-    />
-  );
-}
+export const metadata = { title: "Branch overview" };
+export default function ShopsPage() { return <BranchOverviewPanel />; }

@@ -79,6 +79,7 @@ describe("Kan R1 — scope and honest shell", () => {
           "AiPanel",
           "BankingPanel",
           "LiveDashboardPanel",
+          "BranchOverviewPanel",
           "ProductsPanel",
           "OrdersPanel",
           "CustomersPanel",

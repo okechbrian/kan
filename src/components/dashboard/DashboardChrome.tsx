@@ -47,7 +47,7 @@ const NAV = [
   { label: "Reports", href: "/app/reports", Icon: BarChart3 },
   { label: "Notifications", href: "/app/notifications", Icon: Bell },
   { label: "Alerts", href: "/app/alerts", Icon: AlertTriangle },
-  { label: "Shops", href: "/app/business/branch", Icon: Building2 },
+  { label: "Shops", href: "/app/shops", Icon: Building2 },
   { label: "Staff", href: "/app/staff", Icon: UserCheck },
   { label: "AI assistant", href: "/app/assistant", Icon: Sparkles },
   { label: "Wallet", href: "/app/wallet", Icon: Wallet },

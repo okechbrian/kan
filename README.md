@@ -1,6 +1,6 @@
 # Kan — commerce platform for Ugandan shops
 
-**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 staff permissions and lifecycle is active, one step at a time; Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
+**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 owner branch overview is active, one step at a time; Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
 Working brand: **Kan**. Folder name stays `SME Management System`.
 
 This folder is the **source of truth** for product, architecture and implementation. A builder agent works from these files, not from chat memory.
@@ -84,4 +84,4 @@ TLS/proxy note: `npm install` has failed with `ERR_SSL_CIPHER_OPERATION_FAILED` 
 
 ## Next step
 
-Follow HANDOFF.md and D56. Step 05 is verified deployed. Step 06 staff lifecycle is active and requires role, offline PIN, disable/reset and deployed authorization evidence. Resend live delivery remains deferred. Deferred reference work stays tracked; automated multi-token checks do not establish physical two-device field sign-off.
+Follow HANDOFF.md and D56. Step 05 is verified deployed. Step 06 is verified deployed at da8b89a. Step 07 owner branch overview is active and requires tenant isolation, exact Uganda-day cloud totals and fixed till binding. Resend live delivery remains deferred. Deferred reference work stays tracked; automated multi-token checks do not establish physical two-device field sign-off.
