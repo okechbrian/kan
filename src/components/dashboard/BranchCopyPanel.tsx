@@ -1,128 +1,24 @@
 "use client";
-
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
-
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Copy } from "lucide-react";
-import { db, type Product, type Shop } from "../../lib/db";
-import { buildBranchCopyPlan } from "../../lib/dashboard/tools";
-
-export function BranchCopyPanel() {
-  const [shops, setShops] = useState<Shop[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [fromShopId, setFromShopId] = useState("");
-  const [toShopId, setToShopId] = useState("");
-  const [status, setStatus] = useState("");
-
-  async function load() {
-    const [shopRows, productRows] = await Promise.all([ownerRows(db.shops, true), ownerRows(db.products, true)]);
-    setShops(shopRows);
-    setProducts(productRows);
-    if (shopRows[0]) setFromShopId((cur) => cur || shopRows[0].id);
-    if (shopRows[1]) setToShopId((cur) => cur || shopRows[1].id);
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  const sourceProducts = products.filter((p) => p.shop_id === fromShopId);
-  const targetNames = products
-    .filter((p) => p.shop_id === toShopId)
-    .map((p) => p.name);
-  const plan =
-    fromShopId && toShopId && fromShopId !== toShopId
-      ? buildBranchCopyPlan(sourceProducts, toShopId, targetNames)
-      : [];
-
-  async function handleCopy() {
-    await ownerContext();
-    if (plan.length === 0) return;
-    if (!shops.some((shop) => shop.id === toShopId) || !shops.some((shop) => shop.id === fromShopId)) throw new Error("Shop access denied");
-    await db.products.bulkAdd(plan);
-    setStatus(`Copied ${plan.length} products with opening quantity 0.`);
-    await load();
-  }
-
-  return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-navy">Copy catalogue from branch</h1>
-          <p className="mt-1 text-sm text-navy/65">
-            Copies product names, units and UGX prices with opening stock set to 0.
-          </p>
-        </div>
-        <Link href="/app/products" className="btn-secondary text-sm">
-          ← Back to products
-        </Link>
-      </header>
-
-      {shops.length < 2 ? (
-        <div className="card space-y-3">
-          <p className="text-sm font-semibold text-navy">
-            You need at least two shops on this device to copy products between branches.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Link href="/shops" className="btn-primary text-xs">
-              Manage local shops
-            </Link>
-            <Link href="/app/business/branch" className="btn-secondary text-xs">
-              Cloud branches
-            </Link>
-          </div>
-        </div>
-      ) : (
-        <div className="card space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5 text-sm font-bold text-navy">
-              <span>Copy from</span>
-              <select
-                value={fromShopId}
-                onChange={(e) => setFromShopId(e.target.value)}
-                className="min-h-11 w-full rounded-xl border border-navy/20 bg-white px-3 py-2 text-sm text-navy"
-              >
-                {shops.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1.5 text-sm font-bold text-navy">
-              <span>Copy into</span>
-              <select
-                value={toShopId}
-                onChange={(e) => setToShopId(e.target.value)}
-                className="min-h-11 w-full rounded-xl border border-navy/20 bg-white px-3 py-2 text-sm text-navy"
-              >
-                {shops.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <p className="text-xs font-semibold text-navy/75">
-            {plan.length} new products ready to copy (duplicates skipped).
-          </p>
-
-          <button
-            type="button"
-            disabled={plan.length === 0}
-            onClick={handleCopy}
-            className="btn-primary gap-2 text-sm"
-          >
-            <Copy className="h-4 w-4" aria-hidden="true" />
-            Copy {plan.length} products
-          </button>
-
-          {status ? <p className="text-xs font-bold text-navy">{status}</p> : null}
-        </div>
-      )}
-    </div>
-  );
+import {useEffect,useRef,useState} from "react";
+import {db} from "../../lib/db";
+import {ownerContext,ownerRows} from "../../lib/dashboard/access";
+import {getDeviceToken,pullSync} from "../../lib/sync";
+import {copyLocalCatalogue} from "../../lib/commerce/branch-copy-service";
+import {branchCopyPlan} from "../../lib/commerce/branch-copy";
+async function request(url:string,options?:RequestInit){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);try{return await fetch(url,{...options,signal:controller.signal});}finally{clearTimeout(timer);}}
+type Item={id:string;name:string;variant_of_id?:string|null;variant_label?:string;active?:boolean};type Shop={id:string;name:string};
+export function BranchCopyPanel(){
+ const [pin,setPin]=useState(''),[pages,setPages]=useState<Array<string|undefined>>([undefined]);
+ const [cloud,setCloud]=useState(false),[shops,setShops]=useState<Shop[]>([]),[from,setFrom]=useState(''),[to,setTo]=useState(''),[items,setItems]=useState<Item[]>([]),[ids,setIds]=useState<string[]>([]),[next,setNext]=useState<string|null>(null),[preview,setPreview]=useState<{ready:number;skipped:number;fingerprint:string}|null>(null),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);const guard=useRef(false);
+ useEffect(()=>{void (async()=>{try{const actor=await ownerContext();setTo(actor.shopId);const paired=!!getDeviceToken();setCloud(paired);if(paired){const response=await request('/api/platform/catalogue-copy',{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error('Sign in to the owner workspace to load cloud branches');setShops(data.shops);}else setShops(await ownerRows(db.shops,true));}catch(e){setStatus(e instanceof Error?e.message:'Could not load branches');}})();},[]);
+ async function load(source:string,cursor?:string){if(guard.current)return;guard.current=true;setBusy(true);setPreview(null);setStatus('');try{
+ if(cloud){const response=await request('/api/platform/catalogue-copy?from='+encodeURIComponent(source)+(cursor?'&cursor='+encodeURIComponent(cursor):''),{cache:'no-store'}),data=await response.json();if(!response.ok)throw new Error(data.error);setItems(data.products);setNext(data.next);}else{setItems(await db.products.where('shop_id').equals(source).toArray());setNext(null);}
+ }catch(e){setStatus(e instanceof Error?e.message:'Could not load products');setItems([]);}finally{guard.current=false;setBusy(false);}}
+ async function action(commit:boolean){if(guard.current)return;guard.current=true;setBusy(true);setStatus('');try{
+ const actor=await ownerContext(to);
+ if(cloud){if(commit&&!/^\d{4,6}$/.test(pin))throw new Error('Enter the owner PIN to confirm cloud copy');const response=await request('/api/platform/catalogue-copy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:commit?'copy':'preview',from,to,ids,fingerprint:preview?.fingerprint,actor:commit?{id:actor.userId,pin}:undefined})}),data=await response.json();if(!response.ok)throw new Error(data.error);if(commit){setStatus(`Copied ${data.copied} products; skipped ${data.skipped} duplicates. Stock starts at zero.`);setPreview(null);const pulled=await pullSync();if(!pulled)setStatus(`Copied ${data.copied} products in the cloud. Unlock and sync to refresh this till; pending work is kept.`);}else setPreview(data);
+ }else if(commit){const result=await copyLocalCatalogue(from,to,ids);setStatus(`Copied ${result.copied} products; skipped ${result.skipped} duplicates. Stock starts at zero.`);setPreview(null);}else{const source=await db.products.bulkGet(ids);if(source.some(p=>!p||p.shop_id!==from))throw new Error('Product access denied');const plan=branchCopyPlan(source as NonNullable<typeof source[number]>[],await db.products.where('shop_id').equals(to).toArray(),to);setPreview({ready:plan.rows.length,skipped:plan.skipped.length,fingerprint:''});}
+ }catch(e){setStatus(e instanceof Error?e.message:'Copy failed; retry safely');setPreview(null);}finally{if(commit)setPin('');guard.current=false;setBusy(false);}}
+ return <div className="space-y-6"><h1 className="text-3xl font-bold">Copy catalogue from branch</h1><p className="text-sm">Copy into this till branch: <strong>{shops.find(s=>s.id===to)?.name||'current branch'}</strong>. The device stays bound to its branch. Source stock, receipts and ledgers are never copied.</p><Link href="/app/products" className="btn-secondary">Back to products</Link><section className="card space-y-4">{shops.length<2?<p>Add another branch in the owner workspace before copying. <Link href="/app/workspace" className="underline">Open workspace</Link></p>:<><label className="block text-sm font-bold">Copy from<select aria-label="Copy from" className="input mt-2 min-h-[44px] w-full" value={from} disabled={busy} onChange={e=>{setFrom(e.target.value);setPages([undefined]);setIds([]);setItems([]);setPreview(null);if(e.target.value)void load(e.target.value);}}><option value="">Choose a source branch</option>{shops.filter(s=>s.id!==to).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><p className="text-sm">Select up to 100 products, including the base for each variant. Existing names/SKUs/barcodes, including archived products, are skipped without updates. New copies start at zero stock; use Receive for actual arrivals.</p><p className="text-sm">{ids.length} selected</p><div className="space-y-2">{items.map(item=><label key={item.id} className="flex min-h-[44px] items-center gap-3 text-sm"><input type="checkbox" checked={ids.includes(item.id)} disabled={busy||(!ids.includes(item.id)&&ids.length>=100)} onChange={e=>{setIds(current=>e.target.checked?[...current,item.id]:current.filter(id=>id!==item.id));setPreview(null);}}/>{item.name}{item.variant_label?' · '+item.variant_label:''}{item.active===false?' · archived':''}</label>)}</div>{pages.length>1?<button className="btn-secondary" disabled={busy} onClick={()=>{const previous=pages.slice(0,-1);setPages(previous);void load(from,previous[previous.length-1]);}}>Previous source products</button>:null}{next?<button className="btn-secondary" disabled={busy} onClick={()=>{setPages(current=>[...current,next]);void load(from,next);}}>Next source products</button>:null}<button className="btn-secondary" disabled={busy||!ids.length} onClick={()=>void action(false)}>Preview branch copy</button>{preview?<div className="space-y-3"><p>{preview.ready} new products · {preview.skipped} duplicates skipped · opening stock 0</p><label className={cloud?"block text-sm font-bold":"hidden"}>Owner PIN<input aria-label="Owner PIN" type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={e=>setPin(e.target.value)} className="input mt-2 min-h-[44px] w-full"/></label><button className="btn-primary" disabled={busy||!preview.ready} onClick={()=>void action(true)}>Confirm branch copy</button></div>:null}</>}<p role="status" className="text-sm">{status}</p><p className="text-sm">{cloud?'Cloud copy requires a current owner account session and unlocked owner PIN. Changes to the catalogue require a fresh preview; plan limits are checked atomically.':'Local branch copying works offline. Cloud limits are checked on sync; rejected local work remains pending for review.'}</p></section></div>;
 }

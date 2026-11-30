@@ -15,7 +15,12 @@ def unlock(page,kind='owner'):
  for digit in f[kind+'Pin']:page.get_by_role('button',name=digit,exact=True).click()
  page.wait_for_url(re.compile(r'.*/(sell|shift/open)$'))
 def wait_product(page,name,key,value):
- page.wait_for_function("""async args=>{const d=await new Promise(resolve=>{const r=indexedDB.open('duuka');r.onsuccess=()=>resolve(r.result)});const rows=await new Promise(resolve=>{const r=d.transaction('products').objectStore('products').getAll();r.onsuccess=()=>resolve(r.result)});d.close();return rows.some(row=>row.name===args.name&&row[args.key]===args.value)}""",arg={'name':name,'key':key,'value':value})
+ end=time.monotonic()+60
+ while time.monotonic()<end:
+  if any(row['name']==name and row.get(key)==value for row in books(page)['products']):return
+  page.wait_for_timeout(150)
+ raise AssertionError(f'Product state did not commit: {name}, {key}')
+
 def save(page,name,key='active',value=True):page.get_by_role('button',name='Save product',exact=True).click();wait_product(page,name,key,value);expect(page.get_by_role('heading',name=name,exact=True)).to_be_visible()
 def connect(page):
  go(page,'/app/business/pair?shop='+f['shop']);expect(page.get_by_label('Owner PIN',exact=True)).to_be_visible()

@@ -5,7 +5,7 @@
 
 Read with: `KAN_SCOPE.md`, `LOCKED_PLAN.md`, `DECISIONS.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `AGENTS.md`.
 
-Builder agent: implement **one release at a time**. Current work is D51 audit remediation of existing code; the R0/R1-only builder commands below are historical and do not prohibit these fixes. New releases remain gated.
+Builder agent: implement **one release at a time**. Current work is D59 Step 11 bulk/branch catalogue import. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
 
 ---
 
@@ -96,7 +96,7 @@ Rows mentioning multiple providers, reports, hardware devices, channels or verti
 
 ### Current position
 
-**Step 01 is accepted as a documented baseline under D54. Step 03 is verified deployed at 672ab2c. Step 04 recovery is active (Resend, D55); missing credentials/sender/test inbox block actual delivery sign-off. Step 05 is verified deployed at 9e1adf3 (CI and live sync acceptance passed). Step 06 is verified deployed at da8b89a (CI and live staff/sync acceptance passed). Step 07 is verified deployed at 541f757. Step 08 physical Android/PC acceptance passed on 2026-11-30 with K08.01–06 evidence and scoped cleanup in STEP08_DEVICE_ACCEPTANCE.md. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days stay pending. Step 10 catalogue is authorized under D58; see STEP10_CATALOGUE_ACCEPTANCE.md. See HANDOFF.md. Step 04 live delivery remains deferred and incomplete.** Authenticated onboarding was inspected, but dashboard/tutorial coverage remains unverified. K01–K56 are delivery groups, not a definitive tool count. Expand each group into atomic IDs before its build; maintain deferred reference work through final parity acceptance. Step 03/05 evidence and remaining field boundaries are in HANDOFF.md.
+**Step 01 is accepted as a documented baseline under D54. Step 03 is verified deployed at 672ab2c. Step 04 recovery is active (Resend, D55); missing credentials/sender/test inbox block actual delivery sign-off. Step 05 is verified deployed at 9e1adf3 (CI and live sync acceptance passed). Step 06 is verified deployed at da8b89a (CI and live staff/sync acceptance passed). Step 07 is verified deployed at 541f757. Step 08 physical Android/PC acceptance passed on 2026-11-30 with K08.01–06 evidence and scoped cleanup in STEP08_DEVICE_ACCEPTANCE.md. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days stay pending. Step 10 is verified deployed at 09caa4f. Step 11 bulk/branch catalogue import is active under D59; Step 12 requires the next owner instruction. See STEP11_IMPORT_ACCEPTANCE.md. See HANDOFF.md. Step 04 live delivery remains deferred and incomplete.** Authenticated onboarding was inspected, but dashboard/tutorial coverage remains unverified. K01–K56 are delivery groups, not a definitive tool count. Expand each group into atomic IDs before its build; maintain deferred reference work through final parity acceptance. Step 03/05 evidence and remaining field boundaries are in HANDOFF.md.
 
 ---
 

@@ -21,7 +21,7 @@ describe("Kan Phase 4 — dashboard tools, CSV, branch copy & Dexie v3", () => {
 
   it("parses CSV products with integer UGX validation and skips header", () => {
     const csv = `name,unit,buying_price,selling_price,stock_qty,barcode,brand
-Sugar 1kg,kg,4200,5000,20,600111,Kakira
+Sugar 1kg,kg,4200,5000,20,00590123456789,Kakira
 Bad Price,pc,100,0,5,,
 Bad Float,pc,100.5,200,1,,
 Soap,pc,2500,3500,12,,Mukwano`;
@@ -34,7 +34,7 @@ Soap,pc,2500,3500,12,,Mukwano`;
       buying_price: 4200,
       selling_price: 5000,
       stock_qty: 20,
-      barcode: "600111",
+      barcode: "00590123456789",
       brand: "Kakira",
     });
   });

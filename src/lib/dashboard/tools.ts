@@ -1,7 +1,8 @@
 import { expiryAlerts, stockAlerts, type BatchLike, type ProductLike } from "../analytics/alerts";
 import { averageBasket, completedSales, salesByDay, type SaleLike } from "../analytics/sales";
 import type { Product } from "../db";
-import { generateId } from "../uuid";
+import {parseImportCsv} from "../commerce/catalogue-import";
+import {branchCopyPlan} from "../commerce/branch-copy";
 
 export type CsvProductRow = {
   name: string;
@@ -13,81 +14,8 @@ export type CsvProductRow = {
   brand: string;
 };
 
-export function parseProductsCsv(csvText: string): {
-  rows: CsvProductRow[];
-  errors: string[];
-} {
-  const lines = csvText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-  const rows: CsvProductRow[] = [];
-  const errors: string[] = [];
-
-  lines.forEach((line, index) => {
-    const parts = line.split(",").map((cell) => cell.trim());
-    if (index === 0 && parts[0]?.toLowerCase() === "name") {
-      return;
-    }
-    const lineNum = index + 1;
-    const [name = "", unit = "pc", buyRaw = "0", sellRaw = "", qtyRaw = "0", barcode = "", brand = ""] =
-      parts;
-
-    if (!name) {
-      errors.push(`Line ${lineNum}: product name is required.`);
-      return;
-    }
-    const buyingPrice = Number(buyRaw);
-    const sellingPrice = Number(sellRaw);
-    const stockQty = Number(qtyRaw || "0");
-
-    if (!Number.isSafeInteger(buyingPrice) || buyingPrice < 0) {
-      errors.push(`Line ${lineNum} (${name}): buying price must be a non-negative integer UGX.`);
-      return;
-    }
-    if (!Number.isSafeInteger(sellingPrice) || sellingPrice <= 0) {
-      errors.push(`Line ${lineNum} (${name}): selling price must be a positive integer UGX.`);
-      return;
-    }
-    if (!Number.isSafeInteger(stockQty) || stockQty < 0) {
-      errors.push(`Line ${lineNum} (${name}): stock quantity must be a non-negative integer.`);
-      return;
-    }
-
-    rows.push({
-      name,
-      unit: unit || "pc",
-      buying_price: buyingPrice,
-      selling_price: sellingPrice,
-      stock_qty: stockQty,
-      barcode,
-      brand,
-    });
-  });
-
-  return { rows, errors };
-}
-
-export function buildBranchCopyPlan(
-  sourceProducts: readonly Product[],
-  targetShopId: string,
-  existingNames: readonly string[],
-): Product[] {
-  const existingSet = new Set(existingNames.map((n) => n.trim().toLowerCase()));
-  const now = new Date().toISOString();
-
-  return sourceProducts
-    .filter((product) => !existingSet.has(product.name.trim().toLowerCase()))
-    .map((product) => ({
-      ...product,
-      id: generateId(),
-      shop_id: targetShopId,
-      stock_qty: 0,
-      warehouse_id: undefined,
-      server_updated_at: now,
-    }));
-}
+export function parseProductsCsv(text:string){const result=parseImportCsv(text);return {errors:result.errors,rows:result.rows.map(row=>({name:row.input.name,unit:row.input.unit,buying_price:row.input.buyingPrice,selling_price:row.input.sellingPrice,stock_qty:row.openingQty,barcode:row.input.barcode??"",brand:row.input.brand??""}))};}
+export function buildBranchCopyPlan(source:readonly Product[],target:string,existingNames:readonly string[]):Product[]{return branchCopyPlan([...source],existingNames.map((name,index)=>({id:String(index),name,barcode:"",sku_code:""}) as Product),target).rows;}
 
 export function summarizeDashboard(input: {
   sales: SaleLike[];

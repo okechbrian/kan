@@ -1,6 +1,6 @@
 # Locked plan — Kan
 
-**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 is verified deployed at 541f757. Step 08 physical Android/PC sync acceptance passed on 2026-11-30; see STEP08_DEVICE_ACCEPTANCE.md. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days remain pending until the field test. Step 10 catalogue is authorized under D58; see STEP10_CATALOGUE_ACCEPTANCE.md. Step 11 requires the next owner instruction. Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
+**Active execution rule (D54, 2026-11-26):** Follow the sequential plan in `IMPLEMENTATION_PLAN.md`. Step 01 is an accepted documented baseline; authenticated reference details remain deferred and unverified. Step 03 is verified deployed. D56 (2026-11-28): defer Step 04 live Resend acceptance; keep it incomplete. Step 05 is verified deployed at 9e1adf3. Step 06 is verified deployed at da8b89a. Step 07 is verified deployed at 541f757. Step 08 physical Android/PC sync acceptance passed on 2026-11-30; see STEP08_DEVICE_ACCEPTANCE.md. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days remain pending until the field test. Step 10 is verified deployed at 09caa4f; see STEP10_CATALOGUE_ACCEPTANCE.md. Step 11 bulk/branch catalogue import is active under D59. Step 12 requires the next owner instruction. Resend delivery remains deferred. Full Konna parity, one step at a time, and all Uganda/offline safeguards remain required.
 **Date locked:** 2026-11-24 (supersedes the Duuka-only plan of 2026-09-02)
 **Authoritative scope:** [KAN_SCOPE.md](KAN_SCOPE.md) · **Decisions:** [DECISIONS.md](DECISIONS.md) D40–D47
 **Read with:** `PRODUCT_VISION.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `IMPLEMENTATION_PLAN.md`.
@@ -26,9 +26,9 @@ The offline till engine, integer money, PIN roles, `shop_id` on every row, deni 
 
 Full Konna tool coverage is the agreed target. The 12-tool grocery MVP assessment is an interim milestone, not a reduction of scope. Use KAN_SCOPE.md and KONNA_PARITY_PLAN.md for the full feature inventory. Delivery remains sequential; completion requires working end-to-end flows and recorded acceptance evidence for every capability. Partner-dependent capabilities remain required integrations, never simulated tools.
 
-## Right now — audit remediation (D51, 2026-11-26)
+## Right now — Step 11 catalogue import (D59, 2026-11-30)
 
-The user authorized fixing all findings in the project audit, starting with critical security, then sync and money correctness. This is the current work across existing code. The historical R1-only editing restriction does not block these fixes. No new feature release, deployment or field-test sign-off is implied.
+The owner authorized Step 11 bulk/branch catalogue import after Step 10 deployed at 09caa4f. Complete its CSV/XLSX validation, duplicate handling, permission/quota guards and zero-stock branch copy only. Preserve all D51 security/sync/money audit safeguards. Step 12 requires the next owner instruction. Seven real shop days and live Resend acceptance remain pending; this work does not sign them off.
 
 Required gates: lint, typecheck, full regression tests, production build, phone/desktop render checks and an offline till workflow check. Cloud and two-device sign-off must be supported by new evidence; previous completion claims are withdrawn. Public storefront ordering stays **Coming soon** and its API must reject orders honestly until the complete cloud flow is built and verified.
 

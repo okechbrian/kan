@@ -1,161 +1,23 @@
 "use client";
-
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
-
 import Link from "next/link";
-import { useState } from "react";
-import { Upload } from "lucide-react";
-import { db } from "../../lib/db";
-import { ugx } from "../../lib/money";
-import { parseProductsCsv } from "../../lib/dashboard/tools";
-import { generateId } from "../../lib/uuid";
-
-const SAMPLE_CSV = `name,unit,buying_price,selling_price,stock_qty,barcode,brand
-Sugar 1kg,kg,4200,5000,20,,Kakira
-Cooking oil 1L,l,7500,9000,12,,Fresh Fri`;
-
-export function BulkCsvPanel() {
-  const [csvText, setCsvText] = useState(SAMPLE_CSV);
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const parsed = parseProductsCsv(csvText);
-
-  async function handleFile(file: File | undefined) {
-    if (!file) return;
-    const text = await file.text();
-    setCsvText(text);
-  }
-
-  async function handleImport() {
-    const actor = await ownerContext();
-    if (parsed.rows.length === 0) {
-      setStatus("No valid rows to import.");
-      return;
-    }
-    setBusy(true);
-    setStatus("");
-    try {
-      const shops = await ownerRows(db.shops);
-      const shopId = shops[0]?.id ?? "default-shop";
-      const now = new Date().toISOString();
-
-      await db.transaction("rw", [db.products, db.stock_movements], async () => {
-      for (const row of parsed.rows) {
-        const id = generateId();
-        await db.products.add({
-          id,
-          shop_id: shopId,
-          name: row.name,
-          unit: row.unit,
-          sku_code: "",
-          buying_price: row.buying_price,
-          selling_price: row.selling_price,
-          stock_qty: row.stock_qty,
-          is_fast_mover: true,
-          photo_url: "",
-          active: true,
-          barcode: row.barcode,
-          brand: row.brand,
-          published_online: true,
-          server_updated_at: now,
-        });
-        if (row.stock_qty > 0) {
-          await db.stock_movements.add({
-            id: generateId(),
-            shop_id: shopId,
-            product_id: id,
-            type: "receive",
-            qty_delta: row.stock_qty,
-            reason: "Bulk CSV import",
-            user_id: actor.userId,
-            created_at: now,
-            ref_id: id,
-          });
-        }
-      }
-      });
-      setStatus(`Imported ${parsed.rows.length} products into your shop.`);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-navy">Bulk CSV product import</h1>
-          <p className="mt-1 text-sm text-navy/65">
-            Format: <code>name,unit,buying_price,selling_price,stock_qty,barcode,brand</code>
-          </p>
-        </div>
-        <Link href="/app/products" className="btn-secondary text-sm">
-          ← Back to products
-        </Link>
-      </header>
-
-      <div className="card space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-navy/20 bg-softwhite px-4 py-2 text-xs font-bold text-navy hover:bg-teal-soft">
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            Choose CSV file
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              className="sr-only"
-              onChange={(e) => void handleFile(e.target.files?.[0])}
-            />
-          </label>
-          <span className="text-xs font-bold text-navy/70">
-            {parsed.rows.length} valid · {parsed.errors.length} errors
-          </span>
-        </div>
-
-        <textarea
-          rows={7}
-          value={csvText}
-          onChange={(e) => setCsvText(e.target.value)}
-          aria-label="CSV product rows"
-          className="w-full rounded-xl border border-navy/20 bg-softwhite p-3 font-mono text-xs text-navy"
-        />
-
-        {parsed.errors.length > 0 ? (
-          <ul className="space-y-1 rounded-xl bg-guava-soft p-3 text-xs font-semibold text-navy">
-            {parsed.errors.map((err) => (
-              <li key={err}>{err}</li>
-            ))}
-          </ul>
-        ) : null}
-
-        {parsed.rows.length > 0 ? (
-          <div className="rounded-xl border border-navy/10 bg-softwhite p-3">
-            <p className="text-xs font-bold text-navy">Preview ({parsed.rows.length} items)</p>
-            <ul className="mt-2 space-y-1 text-xs text-navy/80">
-              {parsed.rows.slice(0, 6).map((r, i) => (
-                <li key={`${r.name}-${i}`} className="flex justify-between">
-                  <span>
-                    {r.name} ({r.unit}) · qty {r.stock_qty}
-                  </span>
-                  <span className="ugx-amount font-bold">{ugx(r.selling_price)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={busy || parsed.rows.length === 0}
-            onClick={handleImport}
-            className="btn-primary text-sm"
-          >
-            {busy ? "Importing..." : `Import ${parsed.rows.length} products`}
-          </button>
-          {status ? <p className="text-xs font-bold text-navy">{status}</p> : null}
-        </div>
-      </div>
-    </div>
-  );
+import {useEffect,useRef,useState} from "react";
+import {ownerContext} from "../../lib/dashboard/access";
+import {db} from "../../lib/db";
+import {parseImportCsv,type ImportPreview} from "../../lib/commerce/catalogue-import";
+import {duplicateRows,importCatalogue} from "../../lib/commerce/catalogue-import-service";
+import {readCatalogueFile} from "../../lib/commerce/catalogue-file";
+import {getDeviceToken} from "../../lib/sync";
+import {ugx} from "../../lib/money";
+import {OnlinePill} from "../OnlinePill";
+const template="name,unit,buying_price,selling_price,stock_qty,barcode,brand,sku_code,reorder_level,photo_url\n";
+export function BulkCsvPanel(){
+ const [text,setText]=useState(""),[preview,setPreview]=useState<ImportPreview>({rows:[],errors:[]}),[shop,setShop]=useState(""),[name,setName]=useState(""),[status,setStatus]=useState(""),[busy,setBusy]=useState(false),[skipped,setSkipped]=useState<number[]>([]);const guard=useRef(false),revision=useRef(0);
+ useEffect(()=>{void ownerContext().then(async actor=>{setShop(actor.shopId);setName((await db.shops.get(actor.shopId))?.name??"");}).catch(e=>setStatus(e.message));},[]);
+ async function show(next:ImportPreview){const current=++revision.current;setSkipped([]);setPreview(next);setStatus("");const products=await db.products.where('shop_id').equals(shop).toArray();if(current===revision.current)setSkipped(duplicateRows(next.rows,products).skipped);}
+ async function file(file?:File){if(!file||guard.current)return;guard.current=true;setBusy(true);setStatus('');setSkipped([]);setPreview({rows:[],errors:[]});try{setText("");await show(await readCatalogueFile(file));}catch(e){setPreview({rows:[],errors:[e instanceof Error?e.message:'Could not read file']});}finally{guard.current=false;setBusy(false);}}
+ async function commit(){if(guard.current)return;guard.current=true;setBusy(true);try{
+ if(getDeviceToken()&&navigator.onLine){let quota:{activeSkus:number;skuLimit:number|null}|null=null;const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);try{const response=await fetch('/api/platform/catalogue-copy',{cache:'no-store',signal:controller.signal});if(response.ok)quota=await response.json();}catch{/* Offline books remain usable; sync is authoritative. */}finally{clearTimeout(timer);}
+ if(quota&&quota.skuLimit!==null){const plan=duplicateRows(preview.rows,await db.products.where('shop_id').equals(shop).toArray());if(quota.activeSkus+plan.accepted.length>quota.skuLimit)throw new Error('Cloud active product limit would be exceeded. Import fewer products or review the plan before continuing.');}}
+ const result=await importCatalogue(shop,preview);setStatus(`Imported ${result.imported} products; skipped ${result.skipped} duplicates. Saved on this till; unlock and sync to share.`);const products=await db.products.where('shop_id').equals(shop).toArray();setSkipped(duplicateRows(preview.rows,products).skipped);}catch(e){setStatus(e instanceof Error?e.message:'Import failed; books preserved');}finally{guard.current=false;setBusy(false);}}
+ return <div className="space-y-6"><header><h1 className="text-3xl font-bold">Bulk product import</h1><p className="mt-2 text-sm">Import CSV or Excel .xlsx into <strong>{name||'this till branch'}</strong>. Up to 100 products and 256 KB per file.</p><OnlinePill/></header><Link href="/app/products" className="btn-secondary">Back to products</Link><section className="card space-y-4"><p className="text-sm">Use one worksheet, plain values and the template headers. Format barcode and SKU columns as Text in Excel before entering codes. Formulas, macros and merged cells are refused.</p><a className="btn-secondary" download="kan-products.csv" href={'data:text/csv;charset=utf-8,'+encodeURIComponent(template)}>Download CSV template</a><label className="block text-sm font-bold">Choose CSV or Excel file<input className="mt-2 block min-h-[44px] w-full max-w-full" type="file" accept=".csv,.xlsx" disabled={busy||!shop} onChange={e=>{void file(e.target.files?.[0]);e.target.value='';}}/></label><label className="block text-sm font-bold">Or paste CSV<textarea aria-label="CSV product rows" rows={7} className="input mt-2 w-full font-mono text-xs" value={text} disabled={busy||!shop} onChange={e=>{setText(e.target.value);void show(parseImportCsv(e.target.value));}}/></label><p className="text-sm">Duplicates match name, SKU or barcode, including archived products. They are skipped and never update prices or add stock. Fix every error before importing. Opening quantities create ledger movements atomically.</p>{preview.errors.length?<div role="alert" className="text-sm text-red-700"><p>No products will be imported until these errors are fixed.</p><ul>{preview.errors.map((error,i)=><li key={i}>{error}</li>)}</ul></div>:null}<p className="text-sm">{preview.rows.length-skipped.length} new · {skipped.length} duplicates skipped · {preview.errors.length} errors</p><ul className="space-y-2 text-sm">{preview.rows.slice(0,12).map(row=><li key={row.line} className="break-words">Row {row.line}: {row.input.name} · {ugx(row.input.sellingPrice)} · opening {row.openingQty} {row.input.unit}{skipped.includes(row.line)?' · duplicate, skip':''}</li>)}</ul><button className="btn-primary" disabled={busy||!shop||!!preview.errors.length||preview.rows.length===skipped.length} onClick={()=>void commit()}>{busy?'Working…':'Import reviewed products'}</button><p role="status" className="text-sm">{status}</p><p className="text-sm">Cloud SKU limits are enforced when syncing; rejected work stays pending for owner review. A failed connection never blocks till sales. Keep a backup before importing.</p></section></div>;
 }
