@@ -14,6 +14,14 @@ This is **not** a public multi-tenant SaaS (no billing, no self-serve empire). I
 - A till token remains bound to the shop paired at setup; changing the owner's local selected shop does not change token scope. Other shops' mutations remain pending until that shop is paired on a device.
 - Isolated Neon multi-client integration passed in D51, including cleanup assertions. Physical two-device field sign-off has not been repeated.
 
+## Catalogue extension — D58 (2026-11-30)
+
+Product metadata/variants stay in the atomic outbox. Codes are unique per branch across active and archived SKUs; parent references must be same-branch base products. Units lock after movements or sale lines. Integer prices and active business SKU quotas are enforced server-side, including direct HTTP callers. Failed uploads retain local work without acknowledgement.
+
+Pushes have a 1 MB UTF-8 budget plus the item cap and never split transaction groups. Uploaded raster thumbnails are bounded to 90,000 characters. The server stores private bytes and snapshots contain versioned references, excluding private bytes/browser caches. `/api/catalogue/photos/[productId]?v=...` requires a paired device bearer token, same branch and exact version; responses are private/no-store. Tokens never appear in image URLs. Four concurrent fetches maximum, with deadlines, populate IndexedDB without outbox mutations. An upload's own cache survives reference conversion. Backups include cached bytes, attempt bounded warming and count missing caches instead of blocking financial recovery. External HTTPS images remain links. Image removal/replacement invalidates prior caches/private data.
+
+Apply `prisma/changes/20261130_catalogue_variants.sql` through the guarded opt-in script before application deployment. Additive parent/label/private-data fields and validated FK/index preserve existing products. Roll back the application without dropping data. Prisma remains 5.22.0.
+
 ## Original design (historical where superseded above)
 
 ## Principle

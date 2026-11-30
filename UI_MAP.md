@@ -1,5 +1,7 @@
 # UI map — Kan
 
+**Step 10 catalogue (D58):** `/app/products` requires an unlocked owner/manager of the local branch. Create/edit/archive/restore, fixed units including metre, brands, reorder levels and independent linked variants use the shared catalogue transaction. Opening quantity appears only on new SKUs; stock later changes through Receive/Adjustment. Units lock after movements/sales. Optional SKU/QR text and numeric barcode lookup work on Sell, including leading zeros. Raster upload/preview/removal works offline; private cloud photos populate local caches. Backups report images not yet cached; external HTTPS images remain links. Search/filter and 24-item pages bound the list. Bulk/import remains Step 11; camera/physical scanner acceptance remains Step 50.
+
 **Step 03 addition (2026-11-26):** `/app/workspace` is the cloud-session landing after owner signup/sign-in. It shows the authenticated business and first branch, retry/sign-out states and existing-till link. It does not unlock local books. Step 05 adds Connect till links to `/app/business/pair?shop=<id>`; owner session and PIN authorize atomic installation, then `/pin` unlocks the paired branch offline. `/app/signup` and `/app/business/create` resume an existing signed-in workspace; incomplete form details persist in this tab without passwords.
 
 

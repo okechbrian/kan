@@ -172,7 +172,12 @@ model Product {
   stock_qty     Int      @default(0)
   is_fast_mover Boolean  @default(false)
   photo_url     String   @default("")
+  photo_data    String   @default("")
   active        Boolean  @default(true)
+  variant_of_id String?
+  variant_label String   @default("")
+  variant_of    Product? @relation("CatalogueVariants", fields: [variant_of_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  variants      Product[] @relation("CatalogueVariants")
   brand         String   @default("")
   barcode       String   @default("")
   reorder_level Int      @default(5)
@@ -189,6 +194,7 @@ model Product {
   @@index([shop_id])
   @@index([shop_id, name])
   @@index([shop_id, barcode])
+  @@index([variant_of_id])
 }
 
 model Warehouse {

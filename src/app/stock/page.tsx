@@ -43,8 +43,8 @@ export default function StockPage() {
       )
     : products;
 
-  const lowStock = filtered.filter((p) => p.stock_qty <= REORDER_LEVEL);
-  const normalStock = filtered.filter((p) => p.stock_qty > REORDER_LEVEL);
+  const lowStock = filtered.filter((p) => p.stock_qty <= (p.reorder_level ?? REORDER_LEVEL));
+  const normalStock = filtered.filter((p) => p.stock_qty > (p.reorder_level ?? REORDER_LEVEL));
 
   return (
     <main className="mx-auto min-h-screen max-w-[420px] bg-kan-white pb-20">

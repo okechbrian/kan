@@ -35,7 +35,7 @@ export async function installCloudBranch(data: CloudPairing, expectedShop: strin
   for (const table of SYNC_TABLES) if (!Array.isArray(data.rows?.[table])) throw new Error("Incomplete branch snapshot");
   if (data.rows.shops.length !== 1 || data.rows.shops[0].id !== expectedShop || data.rows.shops[0].business_id !== data.business.id || data.rows.shops[0].currency !== "UGX") throw new Error("Wrong branch snapshot");
   const keys = new Map(SYNC_TABLES.map((name) => [name, new Set(data.rows[name].map((row) => row.id))]));
-  const refs: Record<string, typeof SYNC_TABLES[number]> = { user_id: "users", product_id: "products", customer_id: "customers", sale_id: "sales", shift_id: "shifts", warehouse_id: "warehouses" };
+  const refs: Record<string, typeof SYNC_TABLES[number]> = { user_id: "users", product_id: "products", variant_of_id: "products", customer_id: "customers", sale_id: "sales", shift_id: "shifts", warehouse_id: "warehouses" };
   const money = new Set(["amount", "amount_tendered", "change", "balance", "total", "unit_price", "line_total", "opening_float", "expected_cash", "counted_cash", "variance", "selling_price", "buying_price", "buying_price_snapshot"]);
   for (const table of SYNC_TABLES) for (const row of data.rows[table]) {
     if (typeof row.id !== "string") throw new Error("Invalid branch row");

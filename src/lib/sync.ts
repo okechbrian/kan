@@ -1,4 +1,5 @@
 import Dexie from "dexie";
+import {isPrivateProductPhoto,validProductPhoto} from "./commerce/catalogue";
 import { db } from "./db";
 import { generateId } from "./uuid";
 import { SYNC_TABLES, SYNC_TABLE_SET, REMOTE_TRANSACTION } from "./sync-tables";
@@ -66,6 +67,7 @@ export async function pushOutbox(): Promise<{ pushed: number; failed: number }> 
   if (!proof) return { pushed: 0, failed: eligible.length };
   const actor = await db.users.get(proof.id);
   let blocked = 0;
+  let payloadBytes = 512; // Actor/envelope overhead, with room for JSON separators.
   for (const group of Array.from(groups.values())) {
     if (actor && actor.role !== "owner") {
       let allowed = true;
@@ -80,7 +82,10 @@ export async function pushOutbox(): Promise<{ pushed: number; failed: number }> 
       }
       if (!allowed) { blocked += group.length; continue; }
     }
-    if (pending.length && pending.length + group.length > 1000) break;
+    const groupBytes=new TextEncoder().encode(JSON.stringify(group.map(item=>({id:item.id,table:item.table,row_id:item.row_id,op:item.op,payload:JSON.parse(item.payload)})))).length+2;
+    if(!pending.length&&payloadBytes+groupBytes>1000000)return {pushed:0,failed:eligible.length};
+    if (pending.length && (pending.length + group.length > 1000 || payloadBytes+groupBytes>1000000)) break;
+    payloadBytes+=groupBytes;
     pending.push(...group);
   }
   if (!pending.length) return { pushed: 0, failed: blocked };
@@ -119,6 +124,18 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
     if (protocol !== 2 || !rows || typeof new_cursor !== "string" || typeof shopId !== "string") return null;
     const expectedShop = await boundShopId();
     if (expectedShop && expectedShop !== shopId) throw new Error("Wrong shop snapshot");
+    // Preserve an image this device already uploaded when the server replaces
+    // its inline bytes with an authenticated reference. Hash before opening IDB.
+    const uploadedPhotos=new Map<string,string>();
+    if(Array.isArray(rows.products)&&typeof crypto!=="undefined"&&crypto.subtle)for(const product of rows.products){
+      if(typeof product.photo_url!=="string"||!isPrivateProductPhoto(product.photo_url))continue;
+      const local=await db.products.get(product.id),image=local?.photo_url;
+      if(image?.startsWith("data:image/")&&validProductPhoto(image)){
+        const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(image));
+        const hash=Array.from(new Uint8Array(digest)).map(byte=>byte.toString(16).padStart(2,"0")).join("");
+        if(product.photo_url.endsWith("?v="+hash))uploadedPhotos.set(product.id,image);
+      }
+    }
     let pulled = 0;
     let changedSession = false;
     const session = getSession();
@@ -138,7 +155,7 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
           const existing = await db.table(name).get(row.id);
           if (name === "users" && session?.userId === row.id && existing && ["pin_hash", "active", "role", "shop_id"].some((key) => row[key] !== existing[key])) changedSession = true;
           const incoming = { ...row };
-          if (name === "products") delete incoming.stock_qty;
+          if (name === "products") {delete incoming.stock_qty;if(existing?.photo_url!==incoming.photo_url)incoming.photo_cache=uploadedPhotos.get(row.id)??"";}
           if (name === "batches" && typeof incoming.expiry_date === "string") incoming.expiry_date = incoming.expiry_date.slice(0, 10);
           await db.table(name).put({ ...existing, ...incoming });
           pulled++;

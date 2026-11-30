@@ -109,6 +109,7 @@ Use a small fixed list:
 - `g`
 - `l` (litre)
 - `ml`
+- `m` (metre; D58 catalogue scope)
 - `packet`
 - `dozen`
 - `sachet`

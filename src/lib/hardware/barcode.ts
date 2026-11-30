@@ -21,10 +21,11 @@ export function findByCode<T extends { sku_code?: string; barcode?: string }>(
   products: T[],
   scan: string
 ) {
-  const value = normaliseScan(scan);
+  const value = normaliseScan(scan).toUpperCase();
+  if (!value) return undefined;
   return products.find(
     (product) =>
-      normaliseScan(product.barcode ?? "") === value ||
-      normaliseScan(product.sku_code ?? "") === value
+      normaliseScan(product.barcode ?? "").toUpperCase() === value ||
+      normaliseScan(product.sku_code ?? "").toUpperCase() === value
   );
 }

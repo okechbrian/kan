@@ -28,6 +28,7 @@ export function BackupButton({ canRestore = true, emptyOnly = false }: { canRest
       const data = await exportBackup();
       downloadBackup(data);
       setStatus("idle");
+      if(data.uncached_photos)setError(`Backup saved. ${data.uncached_photos} product images are not cached yet; reconnect and open Products to load them.`);
     } catch (err) {
       setStatus("error");
       setError(err instanceof Error ? err.message : "Export failed");
@@ -86,6 +87,7 @@ export function BackupButton({ canRestore = true, emptyOnly = false }: { canRest
       {preview ? <section role="alertdialog" aria-label="Confirm backup restore" className="space-y-3 rounded-xl border border-kan-navy/20 p-3">
         <h2 className="font-bold">Restore these books?</h2>
         <p className="break-words text-sm">{preview.shops.map((shop) => shop.name).join(", ")} · {preview.sales.length} sales · Exported {new Date(preview.exported_at).toLocaleString("en-UG", { timeZone: "Africa/Kampala" })}</p>
+        {preview.uncached_photos?<p className="text-sm">{preview.uncached_photos} product images still need a connection after restore. The shop books are included.</p>:null}
         <p className="text-sm">This replaces this device’s local books. Download your current backup first. Keep this file private: it contains customer records and offline PIN verifiers. Changes after its export cannot be recovered from this file.</p>
         <p className="text-sm">After restore, unlock with the saved owner PIN. To sync a cloud branch, sign in to its owner workspace and reconnect the same branch. Pending work stays saved until accepted.</p>
         {preview.version < 3 ? <p className="text-sm">This older file rebuilds pending work from saved rows. Cloud conflicts may need owner review; keep the original backup.</p> : null}

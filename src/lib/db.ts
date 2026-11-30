@@ -41,8 +41,11 @@ export interface Product {
   stock_qty: number;
   is_fast_mover: boolean;
   photo_url: string;
+  photo_cache?: string;
   active: boolean;
   server_updated_at: string;
+  variant_of_id?: string | null;
+  variant_label?: string;
   brand?: string;
   barcode?: string;
   reorder_level?: number;

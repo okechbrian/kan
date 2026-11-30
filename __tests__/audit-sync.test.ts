@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../src/lib/db";
 import { seedDemoData } from "../src/lib/seed";
 import { addToOutbox, getSyncCursor, pullSync, pushOutbox } from "../src/lib/sync";
+import {GET as photoGet} from "../src/app/api/catalogue/photos/[productId]/route";
 import { GET, POST } from "../src/app/api/sync/route";
 import * as serverDatabase from "../src/lib/server-db";
 import { recordSale } from "../src/lib/sale";
@@ -75,6 +76,11 @@ describe("audit regression — durable client sync", () => {
     expect(await pushOutbox()).toEqual({pushed:501,failed:0});
     expect(await db.outbox.filter((row)=>row.synced_at===null).count()).toBe(501);
   }, 30000); // Fake IndexedDB cursor iteration is slow on the Windows runner.
+  it("bounds image-sized payloads by bytes without splitting transaction groups",async()=>{
+    const rows=Array.from({length:20},(_,i)=>({id:`image-event-${i}`,table:"customers",row_id:`image-row-${i}`,op:"insert" as const,payload:JSON.stringify({id:`image-row-${i}`,notes:"x".repeat(80000)}),created_at:new Date().toISOString(),synced_at:null,sequence:i+1,batch_id:`image-group-${Math.floor(i/2)}`}));await db.outbox.bulkAdd(rows);
+    let sent:any[]=[];vi.stubGlobal("fetch",vi.fn(async(_url:unknown,options:any)=>{expect(new TextEncoder().encode(options.body).length).toBeLessThanOrEqual(1000000);sent=JSON.parse(options.body).mutations;return new Response(JSON.stringify({protocol:2,acknowledged:sent.map(m=>m.id)}));}));
+    await pushOutbox();expect(sent.length).toBeGreaterThan(0);expect(sent.length).toBeLessThan(rows.length);expect(sent.length%2).toBe(0);expect(await db.outbox.filter(row=>row.synced_at===null).count()).toBe(rows.length-sent.length);
+  });
   it("rolls back a malformed pull and does not advance its cursor", async () => {
     await seedDemoData(); await db.outbox.clear();
     const product = (await db.products.toArray())[0];
@@ -116,6 +122,7 @@ function serverFixture(role = "owner") {
       return row;
     }),
     findMany:vi.fn(async ({where,include}:any) => Array.from(records[table].values()).filter((row) => matches(row,where)).map((row) => table === "sale" && include ? {...row,tenders:Array.from(records.tender.values()).filter((t) => t.sale_id === row.id),sale_lines:Array.from(records.saleLine.values()).filter((line) => line.sale_id === row.id)} : row)),
+    count:vi.fn(async ({where}:any) => Array.from(records[table].values()).filter(row=>matches(row,where)).length),
     create:vi.fn(async ({data}:any) => {if(records[table].has(data.id)) throw new Error("Duplicate"); records[table].set(data.id,data);return data;}),
     createMany:vi.fn(async ({data}:any) => {for(const row of data){if(records[table].has(row.id))throw new Error("Duplicate");records[table].set(row.id,row);}return {count:data.length};}),
     upsert:vi.fn(async ({where,create,update}:any) => {const row=records[table].has(where.id)?{...records[table].get(where.id),...update}:create;records[table].set(where.id,row);return row;}),
@@ -127,6 +134,7 @@ function serverFixture(role = "owner") {
     for (const row of Array.from(records.deniLedger.values())) if (matches(row, where)) sums.set(row.customer_id, (sums.get(row.customer_id) ?? 0) + row.amount);
     return Array.from(sums, ([customer_id, amount]) => ({customer_id, _sum: {amount}}));
   });
+  tx.subscription = {findFirst:vi.fn(async()=>({plan:"basic"}))};
   tx.auditEvent = {count:vi.fn(async()=>0),create:vi.fn(async({data}:any)=>data)};
   tx.device = {findUnique:vi.fn(async ({where}:any) => where.token === "shop-A-token" ? {id:"device-A",shop_id:"shop-A",shop:records.shop.get("shop-A")} : null)};
   const prisma = {...tx,$disconnect:vi.fn(async () => {}),$transaction:vi.fn(async (callback:any) => {
@@ -158,6 +166,38 @@ describe("audit regression — server authorization and commit acknowledgements"
   it("allows manager product changes but denies attendant changes",async()=>{
     const product={shop_id:"shop-A",name:"Sugar",unit:"kg",selling_price:5000,buying_price:4000};
     for(const role of ["manager","attendant"]){const f=serverFixture(role);expect((await POST(f.request([f.mutation("products","p",product)]))).status).toBe(role==="manager"?200:403);}
+  });
+  it("enforces catalogue validation, code reservation, variant scope and historical unit locking",async()=>{
+    const f=serverFixture();const product={id:"base",shop_id:"shop-A",name:"Shirt",unit:"pc",selling_price:15000,buying_price:10000,sku_code:"SHIRT",barcode:"5901234567890",active:true};f.records().product.set("base",product);
+    f.records().product.set("foreign",{...product,id:"foreign",shop_id:"shop-B"});
+    for(const patch of [{photo_url:"javascript:alert(1)"},{reorder_level:-1},{unit:"unapproved"}]){const response=await POST(f.request([f.mutation("products","new",{...product,id:"new",sku_code:"NEW",barcode:"",...patch})]));expect(response.status).toBe(400);expect((await response.json()).acknowledged).toBeUndefined();}
+    expect((await POST(f.request([f.mutation("products","duplicate",{...product,id:"duplicate"})]))).status).toBe(409);
+    expect((await POST(f.request([f.mutation("products","variant",{...product,id:"variant",sku_code:"VARIANT",barcode:"",variant_of_id:"foreign",variant_label:"Blue"})]))).status).toBe(403);
+    f.records().stockMovement.set("opening",{id:"opening",product_id:"base",shop_id:"shop-A",qty_delta:2});
+    expect((await POST(f.request([{...f.mutation("products","base",{...product,unit:"kg"}),op:"update"}]))).status).toBe(409);
+    expect(f.records().product.get("base").unit).toBe("pc");expect(f.records().product.size).toBe(2);
+  });
+  it("locks a unit when the same sync batch also introduces stock history",async()=>{
+    const f=serverFixture();const product={shop_id:"shop-A",name:"Pack",unit:"pc",selling_price:5000,buying_price:4000};
+    const response=await POST(f.request([f.mutation("products","pack",product,"create-pack"),f.mutation("stock_movements","pack-opening",{shop_id:"shop-A",product_id:"pack",user_id:"owner",type:"receive",qty_delta:2},"opening-pack"),{...f.mutation("products","pack",{...product,unit:"kg"},"edit-pack"),op:"update"}]));
+    expect(response.status).toBe(409);expect((await response.json()).acknowledged).toBeUndefined();expect(f.records().product.has("pack")).toBe(false);
+  });
+  it("keeps uploaded image bytes out of snapshots and serves them only to the paired branch",async()=>{
+    const f=serverFixture();const image="data:image/jpeg;base64,/9j/AAAA";
+    const product={id:"photo",shop_id:"shop-A",name:"Photo product",unit:"pc",selling_price:5000,buying_price:4000,photo_url:image};
+    expect((await POST(f.request([f.mutation("products","photo",product)]))).status).toBe(200);
+    const stored=f.records().product.get("photo");expect(stored.photo_data).toBe(image);expect(stored.photo_url).toMatch(/^\/api\/catalogue\/photos\/photo\?v=/);
+    const snapshot=await GET(new Request("http://localhost/api/sync",{headers:{authorization:"Bearer shop-A-token"}}));const data=await snapshot.json();expect(data.rows.products[0].photo_data).toBeUndefined();expect(JSON.stringify(data)).not.toContain(image);
+    const clone={...product,id:"clone",photo_url:stored.photo_url,sku_code:"CLONE",variant_of_id:"photo",variant_label:"Copy"};expect((await POST(f.request([f.mutation("products","clone",clone)]))).status).toBe(200);expect(f.records().product.get("clone").photo_data).toBe(image);
+    const url="http://localhost"+stored.photo_url;
+    const allowed=await photoGet(new Request(url,{headers:{authorization:"Bearer shop-A-token"}}),{params:{productId:"photo"}});expect(allowed.status).toBe(200);expect((await allowed.json()).image).toBe(image);
+    expect((await photoGet(new Request(url),{params:{productId:"photo"}})).status).toBe(401);
+    f.records().product.set("foreign-photo",{...stored,id:"foreign-photo",shop_id:"shop-B"});expect((await photoGet(new Request(url,{headers:{authorization:"Bearer shop-A-token"}}),{params:{productId:"foreign-photo"}})).status).toBe(404);
+    expect((await POST(f.request([{...f.mutation("products","photo",{...product,photo_url:"",__changed_fields:["photo_url"]}),op:"update"}]))).status).toBe(200);expect(f.records().product.get("photo").photo_data).toBe("");
+  });
+  it("keeps a new SKU pending when the business active-SKU quota is full",async()=>{
+    const f=serverFixture();for(let i=0;i<500;i++)f.records().product.set(`p${i}`,{id:`p${i}`,shop_id:"shop-A",active:true,barcode:"",sku_code:`P${i}`});
+    const response=await POST(f.request([f.mutation("products","new",{shop_id:"shop-A",name:"New",unit:"pc",selling_price:5000,buying_price:4000,active:true})]));expect(response.status).toBe(409);expect((await response.json()).acknowledged).toBeUndefined();expect(f.records().product.size).toBe(500);
   });
   it("rejects stock adjustments disguised as an attendant sale",async()=>{
     const f=serverFixture("attendant");

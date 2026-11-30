@@ -1,269 +1,68 @@
 "use client";
-
-import { ownerRows, permissionContext } from "../../lib/dashboard/access";
-
+/* eslint-disable @next/next/no-img-element -- Bounded offline raster photos must not require a network optimizer. */
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
-import { Copy, Globe, PackagePlus, Upload } from "lucide-react";
-import { db, type Product } from "../../lib/db";
-import { ugx } from "../../lib/money";
-import { generateId } from "../../lib/uuid";
-import { DataTable, Input } from "../ui";
-import { StatusBadge } from "../site/StatusBadge";
-
-export function ProductsPanel() {
-  const [products, setProducts] = useState<Product[]>([]);
-  const [shopId, setShopId] = useState("");
-  const [query, setQuery] = useState("");
-  const [name, setName] = useState("");
-  const [unit, setUnit] = useState("pc");
-  const [buying, setBuying] = useState("");
-  const [selling, setSelling] = useState("");
-  const [qty, setQty] = useState("0");
-  const [barcode, setBarcode] = useState("");
-  const [feedback, setFeedback] = useState("");
-
-  async function load() {
-    const [shops, items] = await Promise.all([ownerRows(db.shops, false, "manage_products"), ownerRows(db.products, false, "manage_products")]);
-    setShopId(shops[0]?.id ?? "default-shop");
-    setProducts(items.sort((a, b) => a.name.localeCompare(b.name)));
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function handleAdd(event: FormEvent) {
-    event.preventDefault();
-    const actor = await permissionContext("manage_products",shopId);
-    setFeedback("");
-    const buyVal = Number(buying || "0");
-    const sellVal = Number(selling);
-    const qtyVal = Number(qty || "0");
-    if (!name.trim() || !Number.isInteger(sellVal) || sellVal <= 0) {
-      setFeedback("Enter a product name and a positive integer UGX selling price.");
-      return;
-    }
-    if (!Number.isInteger(buyVal) || buyVal < 0 || !Number.isInteger(qtyVal) || qtyVal < 0) {
-      setFeedback("Buying price and opening stock must be non-negative integers.");
-      return;
-    }
-    const id = generateId();
-    const now = new Date().toISOString();
-    await db.transaction("rw", [db.products, db.stock_movements], async () => {
-    await db.products.add({
-      id,
-      shop_id: shopId,
-      name: name.trim(),
-      unit: unit.trim() || "pc",
-      sku_code: "",
-      buying_price: buyVal,
-      selling_price: sellVal,
-      stock_qty: qtyVal,
-      is_fast_mover: true,
-      photo_url: "",
-      active: true,
-      barcode: barcode.trim(),
-      published_online: true,
-      server_updated_at: now,
-    });
-    if (qtyVal > 0) {
-      await db.stock_movements.add({
-        id: generateId(),
-        shop_id: shopId,
-        product_id: id,
-        type: "receive",
-        qty_delta: qtyVal,
-        reason: "Opening stock from dashboard",
-        user_id: actor.userId,
-        created_at: now,
-        ref_id: id,
-      });
-    }
-    });
-    setName("");
-    setBuying("");
-    setSelling("");
-    setQty("0");
-    setBarcode("");
-    setFeedback("Product added.");
-    await load();
-  }
-
-  async function togglePublish(product: Product) {
-    await permissionContext("manage_products",shopId);
-    const next = !(product.published_online ?? true);
-    await db.products.update(product.id, { published_online: next });
-    await load();
-  }
-
-  const filtered = products.filter((p) =>
-    p.name.toLowerCase().includes(query.trim().toLowerCase()) ||
-    (p.barcode ?? "").includes(query.trim()),
-  );
-
-  return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-navy">Products</h1>
-            <StatusBadge state="now" />
-          </div>
-          <p className="mt-1 text-sm text-navy/65">
-            Manage catalogue items, integer UGX prices, barcodes and online storefront visibility.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/app/products/bulk-csv" className="btn-secondary gap-1.5 text-xs">
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            Bulk CSV import
-          </Link>
-          <Link href="/app/products/copy-branch" className="btn-secondary gap-1.5 text-xs">
-            <Copy className="h-4 w-4" aria-hidden="true" />
-            Copy from branch
-          </Link>
-        </div>
-      </header>
-
-      <form onSubmit={handleAdd} className="card space-y-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-navy">
-          <PackagePlus className="h-4 w-4" aria-hidden="true" />
-          Add single product
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-          <div className="lg:col-span-2">
-            <Input
-              label="Product name"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Sugar 1kg"
-            />
-          </div>
-          <Input
-            label="Unit"
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            placeholder="pc / kg / L"
-          />
-          <Input
-            label="Buy (UGX)"
-            type="number"
-            min={0}
-            value={buying}
-            onChange={(e) => setBuying(e.target.value)}
-            placeholder="4200"
-          />
-          <Input
-            label="Sell (UGX)"
-            type="number"
-            min={1}
-            required
-            value={selling}
-            onChange={(e) => setSelling(e.target.value)}
-            placeholder="5000"
-          />
-          <Input
-            label="Opening qty"
-            type="number"
-            min={0}
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-full sm:w-64">
-            <Input
-              label="Barcode / QR (optional)"
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              placeholder="6001234567890"
-            />
-          </div>
-          <button type="submit" className="btn-primary text-sm">
-            Save product
-          </button>
-          {feedback ? (
-            <p className="text-xs font-semibold text-navy">{feedback}</p>
-          ) : null}
-        </div>
-      </form>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search products or barcode..."
-          aria-label="Search products"
-          className="min-h-11 w-full rounded-xl border border-navy/20 bg-white px-4 py-2 text-sm text-navy sm:w-80"
-        />
-        <p className="text-xs font-bold text-navy/60">
-          {filtered.length} products
-        </p>
-      </div>
-
-      <DataTable
-        rows={filtered}
-        rowKey={(row) => row.id}
-        emptyMessage="No products in this shop yet. Add your first item above or import via CSV."
-        columns={[
-          {
-            key: "name",
-            header: "Product",
-            render: (row) => (
-              <div>
-                <p className="font-bold text-navy">{row.name}</p>
-                <p className="text-xs text-navy/60">
-                  {row.unit}
-                  {row.barcode ? ` · ${row.barcode}` : ""}
-                </p>
-              </div>
-            ),
-          },
-          {
-            key: "buy",
-            header: "Buy",
-            align: "right",
-            numeric: true,
-            render: (row) => ugx(row.buying_price),
-          },
-          {
-            key: "sell",
-            header: "Sell",
-            align: "right",
-            numeric: true,
-            render: (row) => ugx(row.selling_price),
-          },
-          {
-            key: "stock",
-            header: "Stock",
-            align: "right",
-            numeric: true,
-            render: (row) => String(row.stock_qty),
-          },
-          {
-            key: "online",
-            header: "Online store",
-            render: (row) => {
-              const live = row.published_online ?? true;
-              return (
-                <button
-                  type="button"
-                  onClick={() => togglePublish(row)}
-                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${
-                    live ? "bg-teal-soft text-navy" : "bg-navy/5 text-navy/65"
-                  }`}
-                >
-                  <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                  {live ? "Published" : "Hidden"}
-                </button>
-              );
-            },
-          },
-        ]}
-      />
-    </div>
-  );
+import {useCallback,useEffect,useRef,useState,type FormEvent} from "react";
+import {db,type Product} from "../../lib/db";
+import {permissionContext} from "../../lib/dashboard/access";
+import {ugx} from "../../lib/money";
+import {UNITS,validProductPhoto} from "../../lib/commerce/catalogue";
+import {saveCatalogueProduct,setCatalogueActive} from "../../lib/commerce/catalogue-service";
+import {prepareProductPhoto} from "../../lib/commerce/product-photo";
+import {Input} from "../ui";
+import {ProductPhoto} from "../ProductPhoto";
+import {OnlinePill} from "../OnlinePill";
+const initial={name:"",unit:"pc",buying:"",selling:"",qty:"0",barcode:"",sku:"",brand:"",photo:"",reorder:"5",fast:true,parent:"",label:""};
+export function ProductsPanel(){
+ const [products,setProducts]=useState<Product[]>([]),[shopId,setShopId]=useState("");
+ const [form,setForm]=useState(initial),[editing,setEditing]=useState<string|null>(null);
+ const [page,setPage]=useState(0);
+ const [query,setQuery]=useState(""),[filter,setFilter]=useState("active"),[feedback,setFeedback]=useState(""),[error,setError]=useState("");
+ const [saving,setSaving]=useState(false),[photoBusy,setPhotoBusy]=useState(false),[archive,setArchive]=useState<Product|null>(null);const busy=useRef(false);const formRef=useRef<HTMLFormElement>(null);
+ const load=useCallback(async()=>{try{const actor=await permissionContext("manage_products");setShopId(actor.shopId);setProducts((await db.products.where("shop_id").equals(actor.shopId).toArray()).sort((a,b)=>a.name.localeCompare(b.name)));}catch(reason){setProducts([]);setError(reason instanceof Error?reason.message:"Could not load products");}},[]);
+ useEffect(()=>{void load();const refresh=()=>void load();window.addEventListener("kan-books",refresh);window.addEventListener("kan-session",refresh);return()=>{window.removeEventListener("kan-books",refresh);window.removeEventListener("kan-session",refresh);};},[load]);
+ function change<K extends keyof typeof initial>(key:K,value:typeof initial[K]){setForm(old=>({...old,[key]:value}));}
+ function reset(){setEditing(null);setForm(initial);setError("");}
+ function edit(product:Product,variant=false){setEditing(variant?null:product.id);setForm({name:variant?"":product.name,unit:product.unit,buying:String(product.buying_price),selling:String(product.selling_price),qty:"0",barcode:variant?"":product.barcode??"",sku:variant?"":product.sku_code,brand:product.brand??"",photo:variant?product.photo_cache||product.photo_url:product.photo_url,reorder:String(product.reorder_level??5),fast:product.is_fast_mover,parent:variant?product.id:product.variant_of_id??"",label:variant?"":product.variant_label??""});setError("");setFeedback("");formRef.current?.scrollIntoView({behavior:"auto",block:"start"});}
+ async function save(event:FormEvent){event.preventDefault();if(busy.current||photoBusy)return;busy.current=true;setSaving(true);setError("");setFeedback("");try{
+  if(!/^\d+$/.test(form.selling)||!/^\d*$/.test(form.buying)||!/^\d+$/.test(form.reorder)||!/^\d+$/.test(form.qty))throw new Error("Prices, reorder level and opening stock must be whole numbers");
+  await saveCatalogueProduct({shopId,id:editing??undefined,input:{name:form.name,unit:form.unit,buyingPrice:Number(form.buying||"0"),sellingPrice:Number(form.selling),barcode:form.barcode,skuCode:form.sku,brand:form.brand,photoUrl:form.photo,reorderLevel:Number(form.reorder),fastMover:form.fast},openingQty:editing?0:Number(form.qty),variantOf:form.parent||null,variantLabel:form.label});
+  setFeedback(editing?"Product updated.":"Product added.");reset();await load();
+ }catch(reason){setError(reason instanceof Error?reason.message:"Could not save product");}finally{busy.current=false;setSaving(false);}}
+ async function active(product:Product,next:boolean){if(busy.current)return;busy.current=true;setSaving(true);setError("");try{await setCatalogueActive(shopId,product.id,next);setArchive(null);setFeedback(next?"Product restored.":"Product archived. Stock and history kept.");await load();}catch(reason){setError(reason instanceof Error?reason.message:"Could not update product");}finally{busy.current=false;setSaving(false);}}
+ const needle=query.trim().toLowerCase();const visible=products.filter(p=>(filter==="all"||(filter==="active"?p.active:!p.active))&&[p.name,p.brand,p.barcode,p.sku_code,p.variant_label].some(value=>(value??"").toLowerCase().includes(needle)));
+ const pageCount=Math.max(1,Math.ceil(visible.length/24));
+ const currentPage=Math.min(page,pageCount-1);const pageProducts=visible.slice(currentPage*24,(currentPage+1)*24);
+ const bases=products.filter(p=>!p.variant_of_id);
+ return <div className="space-y-6">
+  <header className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-3xl font-bold tracking-tight text-navy">Products</h1><p className="mt-2 max-w-xl text-sm text-navy/70">Keep each sellable pack or variant as its own product, with its own price and stock. Barcode and images are optional.</p></div><OnlinePill/></header>
+  <form ref={formRef} onSubmit={save} className="card scroll-mt-24 space-y-4">
+   <h2 className="text-lg font-bold">{editing?"Edit product":form.parent?"Add product variant":"Add single product"}</h2>
+   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <Input label="Product name" required maxLength={120} value={form.name} onChange={e=>change("name",e.target.value)} placeholder="e.g. Sugar 1kg"/>
+    <label className="text-sm font-semibold">Unit<select aria-label="Unit" className="input mt-1 min-h-[44px] w-full" value={form.unit} onChange={e=>change("unit",e.target.value)}>{!(UNITS as readonly string[]).includes(form.unit)?<option value={form.unit}>{form.unit} (existing unit)</option>:null}{UNITS.map(unit=><option key={unit} value={unit}>{unit==="m"?"m (metre)":unit}</option>)}</select></label>
+    <Input label="Brand" maxLength={80} value={form.brand} onChange={e=>change("brand",e.target.value)}/>
+    <Input label="Buy (UGX)" inputMode="numeric" value={form.buying} onChange={e=>change("buying",e.target.value)} placeholder="0"/>
+    <Input label="Sell (UGX)" inputMode="numeric" required value={form.selling} onChange={e=>change("selling",e.target.value)}/>
+    {!editing?<Input label="Opening qty" inputMode="numeric" value={form.qty} onChange={e=>change("qty",e.target.value)}/>:<p className="self-center text-sm text-navy/70">Stock changes through Receive or Adjustment. Changing a price never changes existing stock or receipts.</p>}
+    <Input label="SKU / QR code (optional)" maxLength={80} value={form.sku} onChange={e=>change("sku",e.target.value)} placeholder="Generated if blank on a new product"/>
+    <Input label="Barcode (optional)" inputMode="numeric" value={form.barcode} onChange={e=>change("barcode",e.target.value)} placeholder="8–14 digits, including leading zeros"/>
+    <Input label="Reorder level" inputMode="numeric" value={form.reorder} onChange={e=>change("reorder",e.target.value)}/>
+   </div>
+   <label className="flex min-h-[44px] items-center gap-3 text-sm"><input type="checkbox" checked={form.fast} onChange={e=>change("fast",e.target.checked)}/>Show in fast movers</label>
+   <div className="grid gap-4 sm:grid-cols-2"><label className="text-sm font-semibold">Base product for variant<select aria-label="Base product for variant" className="input mt-1 min-h-[44px] w-full" value={form.parent} disabled={!!editing} onChange={e=>change("parent",e.target.value)}><option value="">Standalone product</option>{bases.filter(p=>p.id!==editing).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>{form.parent?<Input label="Variant label" required maxLength={80} value={form.label} onChange={e=>change("label",e.target.value)} placeholder="e.g. Blue / M, or 500g pack"/>:null}</div>
+   <p className="text-sm text-navy/70">Units stay fixed after stock is counted or sold. Variants have independent stock; quantities are never converted between packs.</p>
+   <div className="grid gap-4 sm:grid-cols-2"><Input label="Image URL (optional)" value={form.photo.startsWith("data:")||form.photo.startsWith("/api/catalogue/photos/")?"":form.photo} onChange={e=>change("photo",e.target.value)} placeholder="https://…"/><label className="text-sm font-semibold">Upload product image<input type="file" accept="image/jpeg,image/png,image/webp" className="mt-2 block min-h-[44px] w-full max-w-full text-sm" disabled={photoBusy||saving} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;setPhotoBusy(true);setError("");try{change("photo",await prepareProductPhoto(file));}catch(reason){setError(reason instanceof Error?reason.message:"Could not read image");}finally{setPhotoBusy(false);e.target.value="";}}}/></label></div>
+   {photoBusy?<p role="status">Preparing image…</p>:null}
+   {form.photo&&validProductPhoto(form.photo)?<div className="flex items-center gap-4"><ProductPhoto product={{id:editing||form.parent||"preview",photo_url:form.photo}} alt="Product image preview" className="h-24 w-24 rounded-xl object-cover"/><button type="button" className="btn-secondary" onClick={()=>change("photo","")}>Remove image</button></div>:null}
+   <p className="text-sm text-navy/70">Uploaded photos sync separately and are kept offline once loaded. Downloaded backups include cached photos and warn if any still need a connection. HTTPS image links remain links; upload a photo for a recoverable offline copy.</p>
+   <div className="flex flex-wrap gap-3"><button className="btn-primary min-h-[44px]" disabled={saving||photoBusy}>{saving?"Saving…":"Save product"}</button>{editing||form.parent?<button type="button" className="btn-secondary" disabled={saving||photoBusy} onClick={reset}>Cancel edit</button>:null}</div>
+   {error?<p role="alert" className="text-sm font-semibold text-red-700">{error}</p>:null}{feedback?<p role="status" className="text-sm font-semibold">{feedback}</p>:null}
+   <p className="text-sm text-navy/70">Changes are saved on this till. Unlock and sync to share them with your other connected tills.</p>
+  </form>
+  <div className="flex flex-wrap items-end gap-4"><Input label="Search products" type="search" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} placeholder="Name, brand, SKU or barcode"/><label className="text-sm font-semibold">Show products<select aria-label="Show products" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}} className="input ml-2 min-h-[44px]"><option value="active">Active</option><option value="archived">Archived</option><option value="all">All</option></select></label><p className="text-sm text-navy/65">{visible.length} products</p></div>
+  {archive?<section role="alertdialog" aria-label="Confirm product archive" className="card space-y-3"><h2 className="text-lg font-bold">Archive {archive.name}?</h2><p>This removes it from new sales. Its stock, past receipts and linked variants are kept.</p><div className="flex flex-wrap gap-3"><button className="btn-primary" disabled={saving||photoBusy} onClick={()=>void active(archive,false)}>Archive product</button><button className="btn-secondary" onClick={()=>setArchive(null)}>Cancel archive</button></div></section>:null}
+  {!visible.length?<p className="rounded-xl border border-dashed border-navy/20 p-6">{filter==="archived"?"No archived products. Archive an item you no longer sell.":"No matching products. Add sugar, oil or soap above to begin selling."}</p>:<div className="grid gap-4 lg:grid-cols-2">{pageProducts.map(product=><article key={product.id} className="card space-y-3"><div className="flex items-start gap-4">{product.photo_url&&validProductPhoto(product.photo_url)?<ProductPhoto product={product} alt={`${product.name} product`} className="h-16 w-16 rounded-lg object-cover"/>:null}<div className="min-w-0 flex-1"><h2 className="break-words text-lg font-bold">{product.name}</h2><p className="break-words text-sm text-navy/70">{[product.brand,product.unit,product.variant_label].filter(Boolean).join(" · ")}</p><p className="break-all text-sm text-navy/70">{product.sku_code}{product.barcode?` · ${product.barcode}`:""}</p></div></div><div className="flex flex-wrap gap-x-6 gap-y-2 text-sm"><p>Sell <strong>{ugx(product.selling_price)}</strong></p><p>Buy {ugx(product.buying_price)}</p><p>Stock <strong>{product.stock_qty} {product.unit}</strong></p><p>Reorder at {product.reorder_level??5}</p></div><div className="flex flex-wrap gap-2"><button className="btn-secondary min-h-[44px]" disabled={saving||photoBusy} onClick={()=>edit(product)}>Edit {product.name}</button>{product.active?<><button className="btn-secondary min-h-[44px]" disabled={saving||photoBusy} onClick={()=>setArchive(product)}>Archive {product.name}</button>{!product.variant_of_id?<button className="btn-secondary min-h-[44px]" disabled={saving||photoBusy} onClick={()=>edit(product,true)}>Add variant of {product.name}</button>:null}</>:<button className="btn-primary min-h-[44px]" disabled={saving||photoBusy} onClick={()=>void active(product,true)}>Restore {product.name}</button>}</div></article>)}</div>}
+  {pageCount>1?<nav aria-label="Product pages" className="flex items-center gap-4"><button className="btn-secondary" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous products</button><p className="text-sm">Page {currentPage+1} of {pageCount}</p><button className="btn-secondary" disabled={currentPage===pageCount-1} onClick={()=>setPage(currentPage+1)}>Next products</button></nav>:null}
+  <nav aria-label="Other catalogue tools" className="flex flex-wrap gap-4 text-sm"><Link href="/app/products/bulk-csv" className="min-h-[44px] underline">Bulk CSV import</Link><Link href="/app/products/copy-branch" className="min-h-[44px] underline">Copy from branch</Link></nav>
+ </div>;
 }

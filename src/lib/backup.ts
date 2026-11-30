@@ -1,11 +1,13 @@
 import Dexie from "dexie";
+import {warmPhotosForBackup} from "./commerce/product-photo-cache";
+import {isPrivateProductPhoto,validProductPhoto} from "./commerce/catalogue";
 import { db, type OutboxItem } from "./db";
 import { BACKUP_TABLES } from "./backup-tables";
 import { clearDeviceToken, recomputeStockQty, invalidateSyncRequests } from "./sync";
 import { clearSession } from "./session";
 import { REMOTE_TRANSACTION, SYNC_TABLE_SET } from "./sync-tables";
 
-export type BackupData = { version: number; exported_at: string; pending?: OutboxItem[] } & Record<(typeof BACKUP_TABLES)[number], any[]>;
+export type BackupData = { version: number; exported_at: string; pending?: OutboxItem[]; uncached_photos?:number } & Record<(typeof BACKUP_TABLES)[number], any[]>;
 const LEGACY_TABLES = BACKUP_TABLES.slice(0, 12);
 const INTEGER_FIELD = /^(amount|amount_tendered|change|balance|total|subtotal|delivery_fee|selling_price|buying_price|unit_price|unit_cost|line_total|buying_price_snapshot|opening_float|counted_cash|expected_cash|variance|paid|deposit_ugx|cost_ugx|qty|qty_delta|stock_qty|quantity|qty_produced)$/;
 function validateIntegers(value: unknown) {
@@ -17,9 +19,11 @@ function validateIntegers(value: unknown) {
 }
 
 export async function exportBackup(): Promise<BackupData> {
+  await warmPhotosForBackup();
   return db.transaction("r", [...BACKUP_TABLES.map((name) => db.table(name)), db.outbox], async () => {
     const data: any = { version: 3, exported_at: new Date().toISOString() };
     for (const name of BACKUP_TABLES) data[name] = await db.table(name).toArray();
+    data.uncached_photos=data.products.filter((row:any)=>isPrivateProductPhoto(row.photo_url??"")&&!row.photo_cache).length;
     data.pending = await db.outbox.filter((entry) => entry.synced_at === null).toArray();
     return data as BackupData;
   });
@@ -50,11 +54,13 @@ export function validateBackup(input: unknown): BackupData {
     if (["sale_lines", "tenders"].includes(name) && !sales.has(row.sale_id)) throw new Error("Unknown backup sale");
     if (["sale_lines", "stock_movements", "batches"].includes(name) && !products.has(row.product_id)) throw new Error("Unknown backup product");
   }
+  for(const product of data.products)if(product.photo_cache&&(typeof product.photo_cache!=="string"||!product.photo_cache.startsWith("data:image/")||!validProductPhoto(product.photo_cache)))throw new Error("Invalid cached product photo");
+  data.uncached_photos=data.products.filter((row:any)=>isPrivateProductPhoto(row.photo_url??"")&&!row.photo_cache).length;
   const indexed = new Map<string, Map<string, any>>(BACKUP_TABLES.map((name) => [name,new Map(data[name].map((row: any) => [row.id,row]))]));
   const lookup = (table: string, id: string) => indexed.get(table)?.get(id);
   for (const name of BACKUP_TABLES) for (const row of data[name]) {
     if (name === "users" && (!businesses.has(row.business_id) || (row.shop_id && lookup("shops",row.shop_id)?.business_id !== row.business_id))) throw new Error("Foreign backup user");
-    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",customer_id:"customers",user_id:"users"})) {
+    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",variant_of_id:"products",customer_id:"customers",user_id:"users"})) {
       if (!row[field]) continue;
       const parent=lookup(table,row[field]);
       if (!parent) throw new Error("Unknown backup reference");

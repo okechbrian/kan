@@ -62,3 +62,4 @@ jobs:
           python scripts/check-pairing.py --base http://localhost:3100
           python scripts/check-staff.py --base http://localhost:3100
           python scripts/check-branch-overview.py --base http://localhost:3100
+          python scripts/check-catalogue.py --base http://localhost:3100

@@ -1,5 +1,9 @@
+import {createHash} from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { SYNC_TABLES, SYNC_TABLE_SET } from "./sync-tables";
+import { validateProduct, UNITS, validProductPhoto, isPrivateProductPhoto } from "./commerce/catalogue";
+import { catalogueCode } from "./commerce/catalogue-codes";
+import { planById } from "./platform/plans";
 import { hasPermission } from "./platform/access";
 import type { TillActor } from "./till-auth";
 
@@ -17,12 +21,15 @@ type Tx = Prisma.TransactionClient;
 // Prisma's generated delegate union has incompatible method overloads; validate at the protocol boundary.
 function model(tx: Tx, table: string): any { return (tx as any)[DELEGATES[table]]; }
 const APPEND = new Set(["sales", "sale_lines", "tenders", "stock_movements", "deni_ledger", "cash_movements"]);
-const LOCAL_ONLY = new Set(["stock_qty", "balance", "published_online"]);
+const LOCAL_ONLY = new Set(["stock_qty", "balance", "published_online", "photo_cache"]);
+const PRODUCT_SELECT=Object.fromEntries(Prisma.dmmf.datamodel.models.find(model=>model.name==="Product")!.fields.filter(field=>field.kind==="scalar"&&field.name!=="photo_data").map(field=>[field.name,true]));
+function photoReference(id:string,image:string){return `/api/catalogue/photos/${encodeURIComponent(id)}?v=${createHash("sha256").update(image).digest("hex")}`;}
+
 
 /** Prefetch referenced IDs and batch inserts. No network/SQL is done per sale line. */
 async function bufferedClient(database: Tx, mutations: any[]) {
   const ids = new Map<string, Set<string>>(SYNC_TABLES.map((table) => [table, new Set<string>()]));
-  const references: Record<string, string> = { user_id: "users", product_id: "products", customer_id: "customers", shift_id: "shifts", sale_id: "sales", warehouse_id: "warehouses" };
+  const references: Record<string, string> = { user_id: "users", product_id: "products", variant_of_id: "products", customer_id: "customers", shift_id: "shifts", sale_id: "sales", warehouse_id: "warehouses" };
   for (const mutation of mutations) {
     ids.get(mutation.table)!.add(mutation.row_id);
     for (const [field, table] of Object.entries(references)) if (typeof mutation.payload[field] === "string" && mutation.payload[field]) ids.get(table)!.add(mutation.payload[field]);
@@ -33,7 +40,7 @@ async function bufferedClient(database: Tx, mutations: any[]) {
   const updates = new Map<string, Map<string, any>>();
   for (const table of SYNC_TABLES) {
     const requested = Array.from(ids.get(table)!);
-    const existing = requested.length ? await model(database, table).findMany({ where: { id: { in: requested } } }) : [];
+    const existing = requested.length ? await model(database, table).findMany({ where: { id: { in: requested } }, ...(table==="products"?{select:PRODUCT_SELECT}:{}) }) : [];
     rows.set(table, new Map(existing.map((row: any) => [row.id, row])));
     creates.set(table, new Map()); updates.set(table, new Map());
   }
@@ -108,6 +115,7 @@ function scalarData(table: string, payload: Record<string, unknown>) {
   const schema = Prisma.dmmf.datamodel.models.find((m) => m.name.toLowerCase() === name.toLowerCase())!;
   const data: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(payload)) {
+    if (key === "photo_data") throw new SyncError("Private photo data is not a writable field");
     if (key === "__changed_fields") continue;
     if (LOCAL_ONLY.has(key)) continue;
     const field = schema.fields.find((f) => f.name === key && f.kind === "scalar");
@@ -123,7 +131,13 @@ function scalarData(table: string, payload: Record<string, unknown>) {
     } else data[key] = value;
   }
   if (schema.fields.some((f) => f.name === "server_updated_at")) data.server_updated_at = new Date();
-  if (table === "products") data.updated_at = new Date();
+  if (table === "products") {
+    data.updated_at = new Date();
+    if(typeof data.photo_url==="string"&&data.photo_url.startsWith("data:")){
+      if(!validProductPhoto(data.photo_url))throw new SyncError("Invalid photo");
+      data.photo_data=data.photo_url;data.photo_url=photoReference(String(payload.id),data.photo_url);
+    }else if(typeof data.photo_url==="string"&&!isPrivateProductPhoto(data.photo_url))data.photo_data="";
+  }
   return data;
 }
 
@@ -177,6 +191,9 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
     ids.add(m.id);
     assertActor(m.table, m.payload, identity.actor);
   }
+  const catalogueCodes=new Map<string,{id:string;barcode:string;sku_code:string}>();
+  if(mutations.some(item=>item.table==="products"))for(const row of await tx.product.findMany({where:{shop_id:identity.shopId},select:{id:true,barcode:true,sku_code:true}}))catalogueCodes.set(row.id,row);
+  let catalogueActiveDelta=0;
   const database = tx;
   const buffered = await bufferedClient(tx, mutations);
   tx = buffered.client;
@@ -194,7 +211,31 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
       if (existing && ["products", "customers"].includes(table) && row.__changed_fields !== undefined) {
         const fields: unknown = row.__changed_fields;
         if (!Array.isArray(fields) || fields.some((key) => typeof key !== "string" || !Object.hasOwn(data, key) || ["id", "shop_id", "business_id", "created_at"].includes(key))) throw new SyncError("Invalid catalogue patch");
-        for (const key of Object.keys(patch)) if (!["server_updated_at", "updated_at"].includes(key) && !fields.includes(key)) delete patch[key];
+        for (const key of Object.keys(patch)) if (!["server_updated_at", "updated_at"].includes(key) && !(key==="photo_data"&&fields.includes("photo_url")) && !fields.includes(key)) delete patch[key];
+      }
+      if (table === "products") {
+        if(typeof patch.photo_url==="string"&&isPrivateProductPhoto(patch.photo_url)&&patch.photo_url!==existing?.photo_url&&!patch.photo_data){
+          const sourceId=decodeURIComponent(new URL(patch.photo_url,"https://kan.local").pathname.split("/").pop()!);
+          let source:{id:string;shop_id:string;photo_url:string;photo_data?:string}|null=await tx.product.findUnique({where:{id:sourceId}});
+          if(source&&source.photo_data===undefined)source=await database.product.findUnique({where:{id:sourceId},select:{id:true,shop_id:true,photo_url:true,photo_data:true}});
+          if(!source||source.shop_id!==identity.shopId||source.photo_url!==patch.photo_url||!source.photo_data)throw new SyncError("Photo branch denied",403);
+          patch.photo_data=data.photo_data=source.photo_data;patch.photo_url=data.photo_url=photoReference(row.id,source.photo_data);
+        }
+        const effective={...existing,...patch};
+        catalogueActiveDelta+=(effective.active!==false?1:0)-(existing&&existing.active!==false?1:0);
+        const unchanged=(key:string)=>existing && effective[key]===existing[key];
+        const validation=validateProduct({name:effective.name,unit:unchanged("unit")&&!(UNITS as readonly string[]).includes(effective.unit)?"pc":effective.unit,sellingPrice:unchanged("selling_price")&&effective.selling_price===0?1:effective.selling_price,buyingPrice:effective.buying_price,brand:effective.brand,barcode:unchanged("barcode")?"":effective.barcode,skuCode:unchanged("sku_code")?"":effective.sku_code,photoUrl:unchanged("photo_url")?"":effective.photo_url,reorderLevel:effective.reorder_level,fastMover:effective.is_fast_mover,expiryTracked:effective.expiry_tracked});
+        if(!validation.ok)throw new SyncError(validation.error);
+        if(existing&&effective.unit!==existing.unit&&(mutations.some(item=>["stock_movements","sale_lines"].includes(item.table)&&item.payload.product_id===row.id)||await database.stockMovement.count({where:{product_id:row.id}})||await database.saleLine.count({where:{product_id:row.id}})))throw new SyncError("Product unit is locked after stock or sales",409);
+        if(existing&&(existing.variant_of_id??null)!==(effective.variant_of_id??null))throw new SyncError("Variant parent is immutable",409);
+        if(effective.variant_of_id){const parent=await tx.product.findUnique({where:{id:effective.variant_of_id}});if(!parent||parent.id===row.id||parent.shop_id!==identity.shopId||parent.variant_of_id)throw new SyncError("Variant branch denied",403);}
+        const label=effective.variant_label??"";
+        if(typeof label!=="string"||label.length>80||(effective.variant_of_id?!label.trim():!!label))throw new SyncError("Invalid variant label");
+        if(!existing||effective.barcode!==existing.barcode||effective.sku_code!==existing.sku_code){
+          const wanted=new Set([effective.barcode,effective.sku_code].filter(Boolean).map(catalogueCode));
+          for(const product of Array.from(catalogueCodes.values()))if(product.id!==row.id&&[product.barcode,product.sku_code].some(code=>code&&wanted.has(catalogueCode(code))))throw new SyncError("Product code already used",409);
+        }
+        catalogueCodes.set(row.id,{id:row.id,barcode:effective.barcode??"",sku_code:effective.sku_code??""});
       }
       if (table === "shops") {
         if (!existing) throw new SyncError("Create shops through pairing", 403);
@@ -230,6 +271,11 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
         if (existing.status !== "closed") await delegate.update({ where: { id: row.id }, data });
       } else await delegate.upsert({ where: { id: m.row_id }, create: data, update: patch });
     }
+  }
+  if(catalogueActiveDelta>0){
+    const shops=await database.shop.findMany({where:{business_id:identity.businessId},select:{id:true}});
+    const [count,subscription]=await Promise.all([database.product.count({where:{shop_id:{in:shops.map(shop=>shop.id)},active:true}}),database.subscription.findFirst({where:{business_id:identity.businessId},select:{plan:true}})]);
+    if(count+catalogueActiveDelta>(planById(subscription?.plan??"basic")?.skus??500))throw new SyncError("Active product limit reached; pending work kept for owner review",409);
   }
   await buffered.flush();
   tx = database;
@@ -296,11 +342,11 @@ export async function readShopSnapshot(tx: Tx, identity: Identity) {
   const rows: Record<string, any[]> = {};
   rows.shops = await tx.shop.findMany({ where: { id: shopId, business_id: businessId } });
   rows.users = await tx.user.findMany({ where: { business_id: businessId, OR: [{ shop_id: shopId }, { shop_id: null }] } });
-  for (const table of SYNC_TABLES.filter((name) => !["shops", "users", "sale_lines", "tenders"].includes(name))) rows[table] = await model(tx, table).findMany({ where: { shop_id: shopId } });
+  for (const table of SYNC_TABLES.filter((name) => !["shops", "users", "sale_lines", "tenders"].includes(name))) rows[table] = await model(tx, table).findMany({ where: { shop_id: shopId }, ...(table==="products"?{select:PRODUCT_SELECT}:{}) });
   const saleIds = rows.sales.map((s) => s.id);
   rows.sale_lines = saleIds.length ? await tx.saleLine.findMany({ where: { sale_id: { in: saleIds } } }) : [];
   rows.tenders = saleIds.length ? await tx.tender.findMany({ where: { sale_id: { in: saleIds } } }) : [];
-  for (const p of rows.products) delete p.stock_qty;
+  rows.products=rows.products.map(({stock_qty,photo_data,...product})=>product);
   return rows;
 }
 

@@ -7,6 +7,8 @@ import { AlertTriangle, Printer, Search } from "lucide-react";
 import { db, type Product, type Shift } from "../../lib/db";
 import { getCurrentUser } from "../../lib/session";
 import { ugx } from "../../lib/money";
+import { findByCode } from "../../lib/hardware/barcode";
+import { isLowStock } from "../../lib/commerce/catalogue";
 import { recordSale } from "../../lib/sale";
 import { CartSheet, type CartLine } from "../../components/CartSheet";
 import { PayModal, type PayTender } from "../../components/PayModal";
@@ -63,18 +65,20 @@ export default function SellPage() {
       setProducts(items);
       setLoading(false);
     }
-    load();
+    void load();
+    const refresh=()=>void load();window.addEventListener("kan-books",refresh);
+    return()=>window.removeEventListener("kan-books",refresh);
   }, [router]);
 
   const filtered = search
     ? products.filter((p) =>
-        p.name.toLowerCase().includes(search.toLowerCase())
+        [p.name,p.brand,p.barcode,p.sku_code,p.variant_label].some(value=>(value??"").toLowerCase().includes(search.toLowerCase()))
       )
     : products;
 
   const fastMovers = filtered.filter((p) => p.is_fast_mover);
   const others = filtered.filter((p) => !p.is_fast_mover);
-  const lowStockCount = products.filter((p) => p.stock_qty <= 5).length;
+  const lowStockCount = products.filter((p) => isLowStock(p.stock_qty,p.reorder_level??5)).length;
 
   const addToCart = (product: Product) => {
     setCart((prev) => {
@@ -213,6 +217,8 @@ export default function SellPage() {
           <input
             type="text"
             placeholder="Find item or scan barcode"
+            aria-label="Find item or scan barcode"
+            onKeyDown={event=>{if(event.key!=="Enter")return;event.preventDefault();const product=findByCode(products,search);if(product){addToCart(product);setSearch("");setToast(`Added ${product.name}`);}else setToast("No active product matches this code");}}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-kan-navy/20 bg-white py-3 pr-4 pl-10 text-sm font-medium text-kan-navy outline-none focus:border-kan-navy"
@@ -239,7 +245,7 @@ export default function SellPage() {
                     <p className="ugx-amount text-sm font-bold text-kan-navy">
                       {ugx(p.selling_price)}
                     </p>
-                    {p.stock_qty <= 5 && (
+                    {isLowStock(p.stock_qty,p.reorder_level??5) && (
                       <span
                         className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                           p.stock_qty <= 0

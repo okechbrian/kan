@@ -113,7 +113,7 @@ with sync_playwright() as p:
         assert page.get_by_role("button", name="Save product", exact=True).count() == 0
     page.evaluate("localStorage.setItem('duuka_user_id',localStorage.getItem('audit-owner-id'))")
     go("/app/products")
-    expect(page.get_by_text("Audit Sugar", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Audit Sugar", exact=True)).to_be_visible()
     expect(page.get_by_text("Foreign Secret Product", exact=True)).to_have_count(0)
     assert not errors, errors
     print(json.dumps({"offline_cash_sale": "passed", "stock": 18, "cash_expense": "passed", "expected_cash": 57000, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
