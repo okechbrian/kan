@@ -22,7 +22,10 @@ As owner, create two branch attendants with distinct PINs, Test A and Test B.
 Neither needs email. Add one fast-mover product, **Sync test sugar**, selling for
 UGX 5,000, buying for UGX 4,000, and receive **2 units**. Add **Sync test customer**
 with zero deni. Sync and verify both devices see this starting state.
-Export an owner backup of these disposable books before the drill.
+For existing non-disposable books, export an owner backup before any drill.
+The automated fixture starts with no merchant books and preserves its isolated
+ledger/evidence until reconciliation and scoped cleanup. Backup/restore
+acceptance remains Step 09.
 
 Open A's shift as Test A with UGX 50,000 float. Open B's shift as Test B with zero
 float. Sync both. Keep the shift IDs distinct and record them below. Warm Sell,
@@ -80,22 +83,50 @@ uploading (PIN proof is intentionally lost on a page reload).
 
 | Check | Required recorded result | Actual |
 |---|---|---|
-| Deployment | Main SHA, production URL, date/time in Uganda | Pending |
-| Physical A | Model, OS, browser/version; phone or computer | TECNO CG7, Android 11, Chrome 158.0.8127.44; USB authorized; drill pending |
-| Physical B | Model, OS, browser/version; independent storage | Pending |
-| Scope | Test business/branch IDs; two different device IDs (no tokens) | Pending |
-| Offline persistence | A receipt/ID survives physical offline reopen/unlock | Pending |
-| Concurrency | A offline while B completes its sale; both UUIDs persist | Pending |
-| Replay | Same persisted IDs, exact counts; actual lost-ack evidence or unverified | Pending |
-| Cash convergence | 2 completed sales, UGX 15,000; stock -1 | Pending |
-| Credit/collection | 5,000 → 3,000; stock -2 before void | Pending |
-| Owner void | 2 completed/1 voided; balance -2,000; stock -1 | Pending |
-| Close | A 62,000 / B 5,000; zero variance; both snapshots closed | Pending |
+| Deployment | Main SHA, production URL, date/time in Uganda | Commerce: c20bbee; navigation fix: bc57d42; production kan-sme.vercel.app; 2026-11-30 |
+| Physical A | Model, OS, browser/version; phone or computer | TECNO CG7, Android 11, Chrome 158.0.8127.44; Commerce passed; USB reauthorization needed to finish |
+| Physical B | Model, OS, browser/version; independent storage | This Windows PC (build 26100), Chrome 158.0.8127.38, separate persistent headless profile |
+| Scope | Test business/branch IDs; two different device IDs (no tokens) | Isolated business 14dd84c5-361b-41a5-9763-32748c31bf41; branch c093a955-4974-45e9-aaac-80baa0673f55; 2 different devices, no merchant books |
+| Offline persistence | A receipt/ID survives physical offline reopen/unlock | Passed: Android Wi-Fi/mobile data off; receipt fdf08cc1-d835-4dc9-abe5-006b428e9aa6 survived offline page reload and PIN unlock |
+| Concurrency | A offline while B completes its sale; both UUIDs persist | Passed: PC sale d97f6db6-d170-474f-8b69-be6a7f661cae while phone offline; cloud showed only PC 5,000 until reconnect |
+| Replay | Same persisted IDs, exact counts; actual lost-ack evidence or unverified | Passed: test relay dropped committed Android HTTP response; all 4 queued IDs retained and replayed once, no duplicate sale/stock |
+| Cash convergence | 2 completed sales, UGX 15,000; stock -1 | Passed: identical native ledger rows on Android and PC; explicit visual low-stock check pending |
+| Credit/collection | 5,000 → 3,000; stock -2 before void | Passed on actual Android/PC and cloud |
+| Owner void | 2 completed/1 voided; balance -2,000; stock -1 | Passed: owner void cc317732-a681-4858-a9dd-8e5b89fb98a7; no repeated reversal |
+| Close | A 62,000 / B 5,000; zero variance; both snapshots closed | Passed: both closed states/amounts identical; cloud overview 15,000 cash sales and 0 open shifts |
 | Access propagation | Reset and disable after refresh; pending rows retained | Pending |
 | Isolation | Other branch unchanged; till IDs/binding unchanged | Pending |
 | Cleanup | Disposable data/credentials retired only after evidence/backup | Pending |
-| Operator record | Executor/date and unresolved defects | Pending |
+| Operator record | Executor/date and unresolved defects | Codex via authorized Android USB CDP and native desktop Chrome, 2026-11-30; access/isolation/cleanup pending |
 
 Do not mark Step 08 complete until every required physical check has evidence
 and defects are fixed/retested. Keep this record free of secrets and customer
 personal data. Automated preflight results belong in HANDOFF.md and commit checks.
+
+## Opt-in physical harness
+
+`scripts/step08-fixture.cjs` creates disposable businesses and temporary owner
+sessions only when `KAN_PHYSICAL_FIXTURE=1`. Its manifest must be a generated
+`kan-step08-physical-<uuid>.json` directly inside the current user's TEMP folder.
+That file contains private test credentials: never print, share or commit it.
+Privately match the configured database to the selected deployed SHA first.
+
+With the authorized Android Chrome USB connection, run fixture `create`, then
+`control` to create the separate isolation control. Run
+`scripts/check-physical-sync.py --fixture <private-file> --stage setup`, then
+`commerce`, then `access`. The harness uses the actual Android browser through
+USB CDP and a separate persistent desktop Chrome profile. Phone Wi-Fi/mobile
+data are really disabled and restored; a controlled committed-response drop
+tests acknowledgement loss. The desktop PIN-cache subcheck disconnects that
+browser's network rather than turning off the PC's internet adapter. Record
+these methods accurately; neither is a claim about a real carrier outage.
+
+The harness keeps progress, ledger evidence and device versions separately in a
+non-secret TEMP evidence file. A failed stage preserves the isolated books for
+inspection; never discard pending rows to force a pass. After access/isolation
+reconcile and fixture `status` confirms the control stock is unchanged, run the
+harness `cleanup`, then fixture `cleanup`. Local cleanup refuses other branches
+or pending rows. Server cleanup verifies generated business/branch identity,
+deletes only those fixtures and asserts absence before removing the private
+manifest. Remove only the task's ADB forward (`tcp:39228`) when finished. Other
+phone origins, browser tabs, accounts and merchant books must remain untouched.
