@@ -1,8 +1,11 @@
-import { db } from "./db";
+import Dexie from "dexie";
+import { db, type OutboxItem } from "./db";
 import { BACKUP_TABLES } from "./backup-tables";
-import { clearDeviceToken } from "./sync";
+import { clearDeviceToken, recomputeStockQty, invalidateSyncRequests } from "./sync";
+import { clearSession } from "./session";
+import { REMOTE_TRANSACTION, SYNC_TABLE_SET } from "./sync-tables";
 
-export type BackupData = { version: number; exported_at: string } & Record<(typeof BACKUP_TABLES)[number], any[]>;
+export type BackupData = { version: number; exported_at: string; pending?: OutboxItem[] } & Record<(typeof BACKUP_TABLES)[number], any[]>;
 const LEGACY_TABLES = BACKUP_TABLES.slice(0, 12);
 const INTEGER_FIELD = /^(amount|amount_tendered|change|balance|total|subtotal|delivery_fee|selling_price|buying_price|unit_price|unit_cost|line_total|buying_price_snapshot|opening_float|counted_cash|expected_cash|variance|paid|deposit_ugx|cost_ugx|qty|qty_delta|stock_qty|quantity|qty_produced)$/;
 function validateIntegers(value: unknown) {
@@ -14,9 +17,10 @@ function validateIntegers(value: unknown) {
 }
 
 export async function exportBackup(): Promise<BackupData> {
-  return db.transaction("r", BACKUP_TABLES.map((name) => db.table(name)), async () => {
-    const data: any = { version: 2, exported_at: new Date().toISOString() };
+  return db.transaction("r", [...BACKUP_TABLES.map((name) => db.table(name)), db.outbox], async () => {
+    const data: any = { version: 3, exported_at: new Date().toISOString() };
     for (const name of BACKUP_TABLES) data[name] = await db.table(name).toArray();
+    data.pending = await db.outbox.filter((entry) => entry.synced_at === null).toArray();
     return data as BackupData;
   });
 }
@@ -24,8 +28,9 @@ export async function exportBackup(): Promise<BackupData> {
 export function validateBackup(input: unknown): BackupData {
   if (!input || typeof input !== "object") throw new Error("Invalid backup");
   const source = input as Record<string, any>;
-  if (source.version !== 1 && source.version !== 2) throw new Error("Unsupported backup version");
-  const data: any = { version: 2, exported_at: source.exported_at };
+  if (source.version !== 1 && source.version !== 2 && source.version !== 3) throw new Error("Unsupported backup version");
+  if (typeof source.exported_at !== "string" || !Number.isFinite(Date.parse(source.exported_at))) throw new Error("Invalid backup export date");
+  const data: any = { version: source.version, exported_at: source.exported_at };
   for (const name of BACKUP_TABLES) {
     const rows = source[name] ?? (source.version === 1 && !LEGACY_TABLES.includes(name) ? [] : null);
     if (!Array.isArray(rows)) throw new Error(`Missing backup table: ${name}`);
@@ -45,21 +50,68 @@ export function validateBackup(input: unknown): BackupData {
     if (["sale_lines", "tenders"].includes(name) && !sales.has(row.sale_id)) throw new Error("Unknown backup sale");
     if (["sale_lines", "stock_movements", "batches"].includes(name) && !products.has(row.product_id)) throw new Error("Unknown backup product");
   }
+  const indexed = new Map<string, Map<string, any>>(BACKUP_TABLES.map((name) => [name,new Map(data[name].map((row: any) => [row.id,row]))]));
+  const lookup = (table: string, id: string) => indexed.get(table)?.get(id);
+  for (const name of BACKUP_TABLES) for (const row of data[name]) {
+    if (name === "users" && (!businesses.has(row.business_id) || (row.shop_id && lookup("shops",row.shop_id)?.business_id !== row.business_id))) throw new Error("Foreign backup user");
+    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",customer_id:"customers",user_id:"users"})) {
+      if (!row[field]) continue;
+      const parent=lookup(table,row[field]);
+      if (!parent) throw new Error("Unknown backup reference");
+      const shop=row.shop_id ?? (row.sale_id ? lookup("sales",row.sale_id)?.shop_id : null);
+      if (shop && (table === "users" ? parent.business_id !== lookup("shops",shop)?.business_id || (parent.shop_id && parent.shop_id !== shop) : parent.shop_id !== shop)) throw new Error("Foreign backup reference");
+    }
+  }
+  const lines = new Map<string, any[]>(), tenders = new Map<string, any[]>();
+  for (const row of data.sale_lines) lines.set(row.sale_id,[...(lines.get(row.sale_id) ?? []),row]);
+  for (const row of data.tenders) tenders.set(row.sale_id,[...(tenders.get(row.sale_id) ?? []),row]);
+  for (const sale of data.sales) {
+    const items=lines.get(sale.id) ?? [], payments=tenders.get(sale.id) ?? [];
+    const total=items.reduce((sum,row) => sum+row.line_total,0), paid=payments.reduce((sum,row) => sum+row.amount,0);
+    if (!items.length || !Number.isSafeInteger(total) || total !== sale.total || paid !== sale.total || items.some(row => row.qty <= 0 || row.line_total !== row.qty*row.unit_price) || payments.some(row => row.amount < 0 || (row.method === "credit" && !sale.customer_id))) throw new Error("Backup sale does not balance");
+  }
+  if (source.version === 3) {
+    if (!Array.isArray(source.pending)) throw new Error("Missing pending backup work");
+    const seen=new Set<string>();
+    data.pending=source.pending.map((entry: OutboxItem) => {
+      if (!entry || typeof entry.id !== "string" || !entry.id || seen.has(entry.id) || !SYNC_TABLE_SET.has(entry.table) || !["insert","update","void"].includes(entry.op) || entry.synced_at !== null || typeof entry.payload !== "string" || typeof entry.created_at !== "string" || (entry.batch_id !== undefined && typeof entry.batch_id !== "string") || (entry.actor_id !== undefined && typeof entry.actor_id !== "string") || !lookup(entry.table,entry.row_id) || (entry.sequence !== undefined && (!Number.isSafeInteger(entry.sequence) || entry.sequence < 1))) throw new Error("Invalid pending backup work");
+      seen.add(entry.id);
+      const payload=JSON.parse(entry.payload);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.id !== entry.row_id) throw new Error("Invalid pending payload");
+      validateIntegers(payload);
+      // Explicit fields keep credentials or arbitrary queue metadata out of imports.
+      return {id:entry.id,table:entry.table,row_id:entry.row_id,op:entry.op,payload:entry.payload,created_at:entry.created_at,synced_at:null,...(entry.sequence === undefined?{}:{sequence:entry.sequence}),...(entry.batch_id === undefined?{}:{batch_id:entry.batch_id}),...(entry.actor_id === undefined?{}:{actor_id:entry.actor_id})};
+    });
+  }
   return data as BackupData;
 }
 
-export async function importBackup(input: unknown): Promise<void> {
+export async function importBackup(input: unknown, options: { requireEmpty?: boolean } = {}): Promise<void> {
   const data = validateBackup(input); // Validate before clearing ANY existing books.
+  invalidateSyncRequests();
   await db.transaction("rw", [...BACKUP_TABLES.map((name) => db.table(name)), db.outbox, db.devices], async () => {
+    if (options.requireEmpty && (await Promise.all(db.tables.map((table) => table.count()))).some(Boolean)) throw new Error("This browser already holds books. Unlock as owner before replacing them.");
+    if (data.version === 3) (Dexie.currentTransaction as unknown as Record<string, unknown>)[REMOTE_TRANSACTION] = true;
     await db.outbox.clear();
     await db.devices.clear();
     for (const name of BACKUP_TABLES) {
       await db.table(name).clear();
       await db.table(name).bulkAdd(data[name]);
     }
+    for (const product of data.products) {
+      const stock_qty=await recomputeStockQty(product.id);
+      if (!Number.isSafeInteger(stock_qty)) throw new Error("Invalid restored stock");
+      await db.products.update(product.id,{stock_qty});
+    }
+    for (const customer of data.customers) {
+      const balance=data.deni_ledger.filter((row: any) => row.customer_id === customer.id).reduce((sum: number,row: any) => sum+row.amount,0);
+      if (!Number.isSafeInteger(balance)) throw new Error("Invalid restored balance");
+      await db.customers.update(customer.id,{balance});
+    }
     // A whole backup may contain weeks of sales. Preserve each sale's atomic
     // cohort, rather than trying to send the entire restore in one HTTP batch.
-    await db.outbox.toCollection().modify((entry) => {
+    if (data.version === 3) await db.outbox.bulkAdd(data.pending!);
+    else await db.outbox.toCollection().modify((entry) => {
       const row = JSON.parse(entry.payload);
       const saleId = entry.table === "sales" ? row.id
         : ["sale_lines", "tenders", "deni_ledger"].includes(entry.table) ? row.sale_id
@@ -69,7 +121,10 @@ export async function importBackup(input: unknown): Promise<void> {
   });
   // A backup must never retain another shop's cloud identity or cursor.
   if (typeof window !== "undefined") {
+    clearSession();
+    localStorage.setItem("kan_backup_restored", "1");
     clearDeviceToken();
+    localStorage.removeItem("kan_cloud_pair_device_id");
     localStorage.removeItem("duuka_paired_shop_id");
   }
 }
@@ -81,7 +136,7 @@ export function downloadBackup(data: BackupData): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `duuka-${new Date().toISOString().split("T")[0]}.json`;
+  a.download = `kan-${new Date().toISOString().split("T")[0]}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -93,6 +148,7 @@ export function uploadBackup(): Promise<BackupData> {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".json";
+    input.oncancel = () => reject(new Error("No file selected"));
     input.onchange = async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
       if (!file) {

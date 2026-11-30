@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "../src/lib/db";
 import { SYNC_TABLES } from "../src/lib/sync-tables";
 import { installCloudBranch, activateCloudBranch, type CloudPairing } from "../src/lib/cloud-pairing";
+import { exportBackup, importBackup } from "../src/lib/backup";
+import { recordSale } from "../src/lib/sale";
 import { hashPin, shopIdForUser } from "../src/lib/pin";
 import { getDeviceToken } from "../src/lib/sync";
 import { POST as legacyCreate } from "../src/app/api/pair/create/route";
@@ -36,6 +38,22 @@ describe("atomic cloud branch installation", () => {
     expect(await shopIdForUser((await db.users.get("owner"))!)).toBe("shop");
     await installCloudBranch(data, "shop", "device");
     expect(await db.devices.count()).toBe(1); expect(await db.shops.count()).toBe(1);
+  });
+  it("reconnects restored books without overwriting offline sales, pending IDs or catalogue edits", async () => {
+    const data=await snapshot();await installCloudBranch(data,"shop","device");
+    await db.shifts.add({id:"shift",shop_id:"shop",user_id:"owner",status:"open",opened_at:now,closed_at:null,opening_float:50000,counted_cash:null,expected_cash:null,variance:null});
+    await recordSale({shopId:"shop",userId:"owner",shiftId:"shift",lines:[{productId:"sugar",qty:2,unitPrice:5000}],tenders:[{method:"cash",amount:10000}]});
+    await db.products.update("sugar",{name:"Offline sugar"});
+    const backup=await exportBackup();await importBackup(backup);const pending=await db.outbox.toArray();
+    await expect(installCloudBranch(data,"shop","device")).rejects.toThrow("unsent");
+    await installCloudBranch({...data,device:{...data.device,id:"replacement"}},"shop","replacement",{preserveBooks:true});
+    expect(await db.outbox.toArray()).toEqual(pending);expect(await db.sales.count()).toBe(1);
+    expect((await db.products.get("sugar"))?.stock_qty).toBe(18);
+    expect((await db.products.get("sugar"))?.name).toBe("Offline sugar");
+    expect(getDeviceToken()).toBe(data.device.token);
+    const foreign={...data,shop_id:"other",device:{...data.device,id:"replacement",shop_id:"other"},rows:{...data.rows,shops:[{...data.rows.shops[0],id:"other"}]}};
+    await expect(installCloudBranch(foreign,"other","replacement",{preserveBooks:true})).rejects.toThrow();
+    expect(await db.outbox.toArray()).toEqual(pending);
   });
   it("rejects foreign rows and unsafe money before installing anything", async () => {
     const foreign = await snapshot(); foreign.rows.products[0].shop_id = "another-shop";

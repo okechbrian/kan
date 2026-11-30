@@ -8,6 +8,7 @@ import { setSession } from "../../lib/session";
 import { bindDeviceShop, setDeviceToken } from "../../lib/sync";
 import { hashPin } from "../../lib/pin";
 import { generateId } from "../../lib/uuid";
+import { BackupButton } from "../../components/BackupButton";
 import { KanLogo } from "../../components/brand/KanLogo";
 
 type Mode = "choose" | "create" | "join";
@@ -188,6 +189,7 @@ export default function SetupPage() {
             <p className="mb-4 text-center text-sm text-kan-navy/70">
               Set up your offline till
             </p>
+            <BackupButton emptyOnly />
             <Link href="/app/workspace" className="btn-secondary w-full">Connect a cloud workspace branch</Link>
             <button
               type="button"

@@ -9,7 +9,7 @@ This file has two parts:
 
 Full scope: `KAN_SCOPE.md`. Decisions: `DECISIONS.md` D40–D51.
 
-**Current D51 correction:** local dashboard books require an active owner PIN and are scoped to the selected shop. Storefront links are owner-only local previews, not public ordering. `/api/store/orders` returns 503 without creating an order. Cash expenses require an open shift and reduce expected till cash. JSON backups include every business table; restoring requires an owner and clears cloud pairing credentials.
+**Current D51 correction:** local dashboard books require an active owner PIN and are scoped to the selected shop. Storefront links are owner-only local previews, not public ordering. `/api/store/orders` returns 503 without creating an order. Cash expenses require an open shift and reduce expected till cash. JSON backups include every business table; replacing existing books requires an owner and clears cloud pairing credentials; Step 09 adds a guarded empty-browser restore entry.
 
 ---
 
@@ -306,8 +306,10 @@ After close → `/pin` or a rest screen `Till closed` with `Open again`.
 
 ## 14. Backup
 
-- `Download backup` → JSON file `duuka-YYYY-MM-DD.json`
-- Owner: `Restore backup` (replace local; then sync push)
+- `Download backup` → JSON file `kan-YYYY-MM-DD.json`
+- Owner: `Restore backup` → preview branch/export date/sale count → explicit `Restore these books` or `Cancel restore`. Existing books require owner unlock. Empty `/setup` offers restore but refuses any existing books.
+- Restore opens PIN with offline use/reconnect guidance, clears session and old credentials, and preserves v3 pending IDs. Sign in to workspace → same branch → `Reconnect local books` → owner PIN twice → unlock as owner and sync. Foreign/mixed local branches are refused.
+- Seven real shop days remain pending under D57; see STEP09_RECOVERY_ACCEPTANCE.md.
 
 ---
 

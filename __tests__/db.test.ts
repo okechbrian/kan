@@ -4,18 +4,7 @@ import { seedDemoData } from "../src/lib/seed";
 import { exportBackup, importBackup } from "../src/lib/backup";
 
 beforeEach(async () => {
-  await db.businesses.clear();
-  await db.shops.clear();
-  await db.users.clear();
-  await db.products.clear();
-  await db.customers.clear();
-  await db.shifts.clear();
-  await db.sales.clear();
-  await db.sale_lines.clear();
-  await db.tenders.clear();
-  await db.stock_movements.clear();
-  await db.deni_ledger.clear();
-  await db.cash_movements.clear();
+  for (const table of db.tables) await table.clear();
 });
 
 describe("Database", () => {

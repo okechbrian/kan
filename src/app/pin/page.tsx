@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { db, type User } from "../../lib/db";
 import { verifyPin, shopIdForUser } from "../../lib/pin";
@@ -13,6 +14,7 @@ const LOCKOUT_MS = 30_000;
 
 export default function PinPage() {
   const router = useRouter();
+  const [restored, setRestored] = useState(false);
   const [shopName, setShopName] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
@@ -25,6 +27,7 @@ export default function PinPage() {
 
   useEffect(() => {
     clearSession();
+    setRestored(localStorage.getItem("kan_backup_restored") === "1");
     async function load() {
       const shops = await db.shops.toArray();
       if (shops.length === 0) {
@@ -148,6 +151,7 @@ export default function PinPage() {
           className="mx-auto mb-3 h-8 w-auto min-w-[80px]"
         />
         <h1 className="text-xl font-bold">{shopName}</h1>
+        {restored ? <p role="status" className="mt-3 text-sm">Backup restored. Unlock with the saved PIN to use these books offline. For a cloud branch, <Link href="/app/workspace" className="underline">sign in and reconnect the same branch</Link>, then unlock as owner and sync.</p> : null}
         <p className="mt-1 text-sm text-kan-white/75">Choose your name and enter your PIN</p>
       </div>
 

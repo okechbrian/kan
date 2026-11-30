@@ -6,11 +6,13 @@ import { getSyncProof, rejectSyncProof, syncProofRejected } from "./sync-proof";
 import { clearSession, getSession } from "./session";
 import { hasPermission } from "./platform/access";
 
+let syncGeneration = 0;
+export function invalidateSyncRequests() { syncGeneration++; }
 const DEVICE_TOKEN_KEY = "duuka_device_token";
 const SYNC_CURSOR_KEY = "duuka_sync_cursor";
 export function getDeviceToken(): string | null { return typeof window === "undefined" ? null : localStorage.getItem(DEVICE_TOKEN_KEY); }
 export function setDeviceToken(token: string): void { localStorage.setItem(DEVICE_TOKEN_KEY, token); }
-export function clearDeviceToken(): void { localStorage.removeItem(DEVICE_TOKEN_KEY); localStorage.removeItem(SYNC_CURSOR_KEY); }
+export function clearDeviceToken(): void { invalidateSyncRequests(); localStorage.removeItem(DEVICE_TOKEN_KEY); localStorage.removeItem(SYNC_CURSOR_KEY); }
 export function getSyncCursor(): string { return typeof window === "undefined" ? "0" : localStorage.getItem(SYNC_CURSOR_KEY) || "0"; }
 export function setSyncCursor(cursor: string): void { localStorage.setItem(SYNC_CURSOR_KEY, cursor); }
 export function isOnline(): boolean { return typeof navigator === "undefined" || navigator.onLine; }
@@ -45,6 +47,7 @@ async function belongsToShop(item: {table: string; payload: string}, shopId: str
 }
 
 export async function pushOutbox(): Promise<{ pushed: number; failed: number }> {
+  const generation = syncGeneration;
   const token = getDeviceToken();
   if (!token) return { pushed: 0, failed: 0 };
   const all = await db.outbox.filter((item) => item.synced_at === null).sortBy("created_at");
@@ -87,13 +90,16 @@ export async function pushOutbox(): Promise<{ pushed: number; failed: number }> 
       cache: "no-store",
       body: JSON.stringify({ actor: { id: proof.id, pin: proof.pin }, mutations: pending.map((item) => ({ id: item.id, table: item.table, row_id: item.row_id, op: item.op, payload: JSON.parse(item.payload) })) }),
     });
+    if (generation !== syncGeneration || token !== getDeviceToken()) return { pushed: 0, failed: pending.length };
     if (res.status === 401) rejectSyncProof();
     if (!res.ok) return { pushed: 0, failed: pending.length };
     const body = await res.json();
+    if (generation !== syncGeneration || token !== getDeviceToken()) return { pushed: 0, failed: pending.length };
     if (body.protocol !== 2 || !Array.isArray(body.acknowledged)) return { pushed: 0, failed: pending.length };
     const accepted = new Set(body.acknowledged.filter((id: unknown) => typeof id === "string"));
     const acknowledged = pending.filter((item) => accepted.has(item.id));
     await db.transaction("rw", db.outbox, async () => {
+      if (generation !== syncGeneration || token !== getDeviceToken()) throw new Error("Stale sync acknowledgement");
       const syncedAt = new Date().toISOString();
       await db.outbox.bulkPut(acknowledged.map((item) => ({ ...item, synced_at: syncedAt })));
     });
@@ -102,12 +108,14 @@ export async function pushOutbox(): Promise<{ pushed: number; failed: number }> 
 }
 
 export async function pullSync(): Promise<{ pulled: number; cursor: string } | null> {
+  const generation = syncGeneration;
   const token = getDeviceToken();
   if (!token) return null;
   try {
     const response = await fetch(`/api/sync?since=${encodeURIComponent(getSyncCursor())}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     if (!response.ok) return null;
     const { rows, new_cursor, shop_id: shopId, protocol } = await response.json();
+    if (generation !== syncGeneration || token !== getDeviceToken()) return null;
     if (protocol !== 2 || !rows || typeof new_cursor !== "string" || typeof shopId !== "string") return null;
     const expectedShop = await boundShopId();
     if (expectedShop && expectedShop !== shopId) throw new Error("Wrong shop snapshot");
@@ -115,6 +123,7 @@ export async function pullSync(): Promise<{ pulled: number; cursor: string } | n
     let changedSession = false;
     const session = getSession();
     await db.transaction("rw", [...SYNC_TABLES.map((name) => db.table(name)), db.outbox], async () => {
+      if (generation !== syncGeneration || token !== getDeviceToken()) throw new Error("Stale sync snapshot");
       (Dexie.currentTransaction as unknown as Record<string, unknown>)[REMOTE_TRANSACTION] = true;
       const pending = await db.outbox.filter((item) => item.synced_at === null).toArray();
       const localKeys = new Set(pending.map((item) => `${item.table}:${item.row_id}`));

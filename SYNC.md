@@ -177,3 +177,28 @@ Serializable Prisma P2034 conflicts return retryable 503 without acknowledgement
 Follow STEP08_DEVICE_ACCEPTANCE.md for the physical offline/reopen/concurrency/replay/PIN/void/close record. Step 08 remains incomplete until reconciled physical-device evidence is recorded; Step 09 is not unlocked by a green CI or token-based integration test.
 
 Step 08 pairing correction: POST /api/pair/join and /api/pair/rotate-code return private/no-store 410 legacy_pairing_retired. Cached PIN verifiers and a device token do not authorize owner device issuance or code rotation. Setup → Join existing shop opens owner workspace → Connect till, using the already verified owner session + PIN, stable device ID, tenant checks and atomic v2 snapshot installer. Existing local books are preserved; old standalone branches without an owner account need an explicit migration/recovery workflow rather than hash-only joining.
+
+## Step 09 backup/restore recovery (D57)
+
+Version 3 backs up all business tables and the exact pending outbox together in
+one read transaction, excluding devices, bearer tokens and in-memory PIN proof.
+Restore validates references, integer amounts, sale balance and queue metadata
+before one atomic replacement. V3 suppresses middleware requeue and reinstates
+original pending IDs/sequence/groups; legacy v1/v2 rebuild bounded sale cohorts.
+Stock and customer balance are derived from restored ledgers. A generation/token
+guard prevents pre-restore HTTP pulls or acknowledgements from rewriting the
+new books. The native session, device token/cursor/binding and pairing UUID are
+cleared after commit. Fresh-browser destination emptiness is rechecked inside
+the write transaction.
+
+Same-branch owner-session/PIN reconnect validates the complete server response
+but commits only device credentials when local books exist. It never replaces
+restored rows or acknowledges pending entries. Unlock as owner to push through
+the existing transactional sync contract and refresh authoritative staff state.
+Foreign/mixed branch destinations still fail. Invalid proof, conflicts and
+unsupported lifecycle edits keep pending work for review. A cloud-only recovery
+can recover committed rows only; lost unsent data requires an external backup.
+
+STEP09_RECOVERY_ACCEPTANCE.md records mocked browser vs real HTTP evidence and
+limitations. The real seven-shop-day field test remains pending, independently
+of the recovery implementation, under the owner's explicit D57 instruction.
