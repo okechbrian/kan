@@ -1,150 +1,87 @@
 "use client";
 
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
-
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
-import { Warehouse as WarehouseIcon } from "lucide-react";
-import { db, type StockTransfer, type Warehouse } from "../../lib/db";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { getCurrentUser } from "../../lib/session";
+import { createWarehouse, readWarehouseBalances } from "../../lib/commerce/warehouses";
+import { UNASSIGNED_LOCATION } from "../../lib/commerce/warehouse-name";
 import { generateId } from "../../lib/uuid";
-import { DataTable, Input } from "../ui";
-import { StatusBadge } from "../site/StatusBadge";
+import { ugx } from "../../lib/money";
+import { OnlinePill } from "../OnlinePill";
 
+type Report = Awaited<ReturnType<typeof readWarehouseBalances>>;
 export function WarehousePanel() {
-  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [transfers, setTransfers] = useState<StockTransfer[]>([]);
-  const [shopId, setShopId] = useState("default-shop");
+  const [report, setReport] = useState<Report | null>(null);
+  const [shopId, setShopId] = useState("");
   const [name, setName] = useState("");
+  const [selection, setSelection] = useState("all");
+  const [search, setSearch] = useState("");
   const [feedback, setFeedback] = useState("");
-
-  async function load() {
-    const [shops, wRows, tRows] = await Promise.all([
-      ownerRows(db.shops),
-      ownerRows(db.warehouses),
-      ownerRows(db.stock_transfers),
-    ]);
-    setShopId(shops[0]?.id ?? "default-shop");
-    setWarehouses(wRows);
-    setTransfers(tRows.sort((a, b) => b.created_at.localeCompare(a.created_at)));
-  }
-
-  useEffect(() => {
-    void load();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const request = useRef(0), busy = useRef(false), draftId = useRef<string | null>(null);
+  const load = useCallback(async () => {
+    const revision = ++request.current;
+    try {
+      const actor = await getCurrentUser();
+      if (!actor) throw new Error("Unlock this till with an owner or manager PIN");
+      const books = await readWarehouseBalances(actor.shopId);
+      if (revision !== request.current) return;
+      setShopId(actor.shopId); setReport(books);
+    } catch (error) {
+      if (revision !== request.current) return;
+      setReport(null); setFeedback(error instanceof Error ? error.message : "Could not read location books");
+    } finally { if (revision === request.current) setLoading(false); }
   }, []);
-
-  async function handleAdd(event: FormEvent) {
-    event.preventDefault();
-    await ownerContext(shopId);
-    setFeedback("");
-    if (!name.trim()) {
-      setFeedback("Warehouse name is required.");
-      return;
-    }
-    await db.warehouses.add({
-      id: generateId(),
-      shop_id: shopId,
-      name: name.trim(),
-      active: true,
-      created_at: new Date().toISOString(),
-    });
-    setName("");
-    setFeedback("Warehouse added.");
-    await load();
+  const invalidate = useCallback(() => { request.current++; }, []);
+  useEffect(() => {
+    void load(); const refresh = () => void load();
+    window.addEventListener("kan-books", refresh); window.addEventListener("kan-session", refresh); window.addEventListener("focus", refresh);
+    return () => { invalidate(); window.removeEventListener("kan-books", refresh); window.removeEventListener("kan-session", refresh); window.removeEventListener("focus", refresh); };
+  }, [load, invalidate]);
+  async function add(event: FormEvent) {
+    event.preventDefault(); if (busy.current) return;
+    busy.current = true; setSaving(true); setFeedback("");
+    try {
+      const actor = await getCurrentUser();
+      if (!actor || actor.shopId !== shopId) throw new Error("Unlock this shop first");
+      draftId.current ??= generateId();
+      await createWarehouse({ shopId, userId: actor.userId, name, id: draftId.current });
+      draftId.current = null; setName(""); setFeedback("Location added. Receive goods here to record stock."); await load();
+    } catch (error) { setFeedback(error instanceof Error ? error.message : "Could not add location"); }
+    finally { busy.current = false; setSaving(false); }
   }
-
-  return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-navy">Warehouses</h1>
-            <StatusBadge state="now" />
-          </div>
-          <p className="mt-1 text-sm text-navy/65">
-            Track storage rooms, batch expiry and inter-branch stock transfers.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/stock/batches" className="btn-secondary text-xs">
-            Batches & expiry
-          </Link>
-          <Link href="/stock/transfer" className="btn-primary text-xs">
-            Transfer stock
-          </Link>
-        </div>
-      </header>
-
-      <form onSubmit={handleAdd} className="card flex flex-wrap items-end gap-3">
-        <div className="w-full sm:w-80">
-          <Input
-            label="Add storage location / warehouse"
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Entebbe Back Store"
-          />
-        </div>
-        <button type="submit" className="btn-primary text-sm">
-          Add warehouse
-        </button>
-        {feedback ? <p className="text-xs font-bold text-navy">{feedback}</p> : null}
+  const label = (id: string | null) => id ? report?.warehouses.find(w => w.id === id)?.name ?? "Unknown location" : UNASSIGNED_LOCATION;
+  const rows = report?.rows.filter(row => (selection === "all" || (row.locationId ? `location:${row.locationId}` : "counter") === selection) && row.name.toLowerCase().includes(search.toLowerCase())) ?? [];
+  const value = rows.reduce((sum, row) => sum + BigInt(row.value), BigInt(0));
+  const valueText = value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER) ? ugx(Number(value)) : "Value outside supported range; review books";
+  return <div className="space-y-6 text-navy">
+    <header className="space-y-3"><h1 className="text-3xl font-bold">Warehouses</h1><OnlinePill/><p className="max-w-prose text-sm">Stock by storage location in this till’s branch. The till allocates batches across the whole shop by earliest valid expiry.</p></header>
+    <div className="flex flex-wrap gap-3"><Link href="/stock/receive" className="btn-primary">Receive goods</Link><Link href="/stock/batches" className="btn-secondary">Batches & expiry</Link></div>
+    <p role="status" className="text-sm font-semibold">{feedback}</p>
+    {loading ? <p>Reading stock movements…</p> : !report ? <Link href="/pin" className="btn-primary">Unlock till</Link> : <>
+      <form onSubmit={add} className="flex flex-wrap items-end gap-3 border-b border-navy/15 pb-6">
+        <label className="block w-full max-w-sm text-sm font-bold">Location name<input className="input mt-2 min-h-[44px] w-full" value={name} maxLength={80} required disabled={saving} onChange={event => setName(event.target.value)}/></label>
+        <button className="btn-secondary" disabled={saving}>{saving ? "Adding…" : "Add location"}</button>
       </form>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-3">
-          <h2 className="flex items-center gap-2 text-base font-bold text-navy">
-            <WarehouseIcon className="h-4 w-4" aria-hidden="true" />
-            Locations ({warehouses.length})
-          </h2>
-          <DataTable
-            rows={warehouses}
-            rowKey={(w) => w.id}
-            emptyMessage="No separate warehouses yet. Add a back store or branch depot above."
-            columns={[
-              { key: "name", header: "Location", render: (w) => <span className="font-bold">{w.name}</span> },
-              {
-                key: "status",
-                header: "Status",
-                render: (w) => (
-                  <span className="rounded-full bg-teal-soft px-2.5 py-0.5 text-[11px] font-bold text-navy">
-                    {w.active ? "Active" : "Inactive"}
-                  </span>
-                ),
-              },
-            ]}
-          />
+      <section className="space-y-4">
+        <h2 className="text-xl font-bold">Location balances</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="min-w-0"><label htmlFor="warehouse-filter" className="block text-sm font-bold">Storage location</label><select id="warehouse-filter" className="input mt-2 min-h-[44px] w-full min-w-0 max-w-full" value={selection} onChange={event => setSelection(event.target.value)}><option value="all">All locations</option><option value="counter">{UNASSIGNED_LOCATION}</option>{report.warehouses.map(w => <option key={w.id} value={`location:${w.id}`}>{w.name}{w.active ? "" : " (inactive)"}</option>)}</select></div>
+          <label className="block text-sm font-bold">Find product<input className="input mt-2 min-h-[44px] w-full" value={search} onChange={event => setSearch(event.target.value)}/></label>
         </div>
-
-        <div className="space-y-3">
-          <h2 className="text-base font-bold text-navy">
-            Recent transfers ({transfers.length})
-          </h2>
-          <DataTable
-            rows={transfers}
-            rowKey={(t) => t.id}
-            emptyMessage="No inter-branch transfers recorded yet."
-            columns={[
-              {
-                key: "date",
-                header: "Date",
-                render: (t) => <span className="text-xs">{t.created_at.slice(0, 10)}</span>,
-              },
-              {
-                key: "lines",
-                header: "Lines",
-                align: "right",
-                numeric: true,
-                render: (t) => String(t.lines.length),
-              },
-              {
-                key: "status",
-                header: "Status",
-                render: (t) => <span className="text-xs font-bold uppercase">{t.status}</span>,
-              },
-            ]}
-          />
-        </div>
-      </div>
-    </div>
-  );
+        <p className="text-xl font-bold" data-testid="location-value">Stock value: {valueText}</p>
+        <p className="max-w-prose text-sm">Lot costs are fixed at receipt. Unassigned movements use the current SKU buying price as an estimate. Expired and negative stock remain included for review. Quantities are shown per SKU and unit.</p>
+        {report.legacyBatches ? <p className="text-sm font-semibold text-amber-800">{report.legacyBatches} legacy batches lack receipt links. Their stored quantities are excluded; review the stock ledger.</p> : null}
+        {!report.warehouses.length ? <p className="text-sm">Add a back store above, then select it when receiving goods. Existing stock stays in Till / unassigned.</p> : null}
+        {!rows.length ? <p className="border-y border-dashed border-navy/20 py-6">No matching stock movements. Receive goods into this location to begin.</p> : null}
+        <div className="divide-y divide-navy/15">{rows.map(row => <article key={JSON.stringify([row.productId,row.locationId])} className="space-y-2 py-4" data-testid="location-row">
+          <h3 className="break-words font-bold">{row.name}</h3><p className="break-words text-sm">{label(row.locationId)}</p>
+          <p className="text-sm">{row.quantity} {row.unit} · {ugx(row.value)}{row.estimated ? " · estimate" : " · batch cost"}</p>
+          {row.quantity < 0 ? <p className="text-sm font-bold text-amber-800">Negative balance. Review receipts, sales and physical stock.</p> : null}
+        </article>)}</div>
+        <p className="text-sm">Changing this filter does not move stock or change the till’s branch. Transfers open in a later step.</p>
+      </section>
+    </>}
+  </div>;
 }

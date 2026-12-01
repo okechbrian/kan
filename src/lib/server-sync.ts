@@ -1,3 +1,4 @@
+import {warehouseName} from "./commerce/warehouse-name";
 import {validateBatchSync,BatchLedgerError} from "./server-batches";
 import {validateBatchDates,batchBalance} from "./commerce/batch-ledger";
 import {createHash} from "node:crypto";
@@ -197,6 +198,8 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   }
   const catalogueCodes=new Map<string,{id:string;barcode:string;sku_code:string}>();
   if(mutations.some(item=>item.table==="products"))for(const row of await tx.product.findMany({where:{shop_id:identity.shopId},select:{id:true,barcode:true,sku_code:true}}))catalogueCodes.set(row.id,row);
+  const warehouseNames=new Map<string,string>();
+  if(mutations.some(item=>item.table==="warehouses"))for(const row of await tx.warehouse.findMany({where:{shop_id:identity.shopId}}))warehouseNames.set(row.id,row.name.trim().toLowerCase());
   let catalogueActiveDelta=0;
   const database = tx;
   const buffered = await bufferedClient(tx, mutations);
@@ -210,7 +213,15 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
       const existing = await delegate.findUnique({ where: { id: m.row_id } });
       if (existing) await assertRowScope(tx, table, existing, identity);
       await assertReferences(tx, table, row, identity);
+      if(table==="warehouses"){
+        const effective={...existing,...row};let name:string;
+        try{name=warehouseName(effective.name);}catch{throw new SyncError("Invalid location name");}
+        if(name!==effective.name||Array.from(warehouseNames).some(([id,value])=>id!==row.id&&value===name.toLowerCase()))throw new SyncError("Location name already exists or is not normalized",409);
+        if(existing&&(['name','created_at'].some(key=>Object.hasOwn(row,key)&&String(row[key] instanceof Date?row[key].toISOString():row[key])!==String(existing[key] instanceof Date?existing[key].toISOString():existing[key]))))throw new SyncError("Location metadata is immutable",409);
+        warehouseNames.set(row.id,name.toLowerCase());
+      }
       if(table==="batches"){
+       if(!existing&&row.warehouse_id){const location=await tx.warehouse.findUnique({where:{id:row.warehouse_id}});if(!location?.active)throw new SyncError("Location inactive",409);}
        const effective={...existing,...row};
        if(!existing&&!row.ledger_tracked)throw new SyncError("New batches require a ledger receipt");
        if(effective.ledger_tracked){try{validateBatchDates(effective.manufactured_date?String(effective.manufactured_date instanceof Date?effective.manufactured_date.toISOString():effective.manufactured_date).slice(0,10):null,effective.expiry_date?String(effective.expiry_date instanceof Date?effective.expiry_date.toISOString():effective.expiry_date).slice(0,10):null,new Date(effective.created_at).toISOString());}catch{throw new SyncError("Invalid batch dates");}

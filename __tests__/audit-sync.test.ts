@@ -323,4 +323,17 @@ describe("audit regression — server authorization and commit acknowledgements"
     expect(f.tx.shift.findMany).toHaveBeenCalledWith({where:{shop_id:"shop-A"}});
     expect(body.rows.shops.every((s:any) => s.id === "shop-A")).toBe(true);
   });
+  it("validates location names, retries and roles without changing stock",async()=>{
+    const f=serverFixture(),payload={shop_id:'shop-A',name:'Back store',active:true,created_at:'2026-11-30T09:00:00.000Z'},m=f.mutation('warehouses','store',payload);
+    expect((await POST(f.request([m]))).status).toBe(200);expect((await POST(f.request([m]))).status).toBe(200);expect(f.records().warehouse.size).toBe(1);
+    const duplicate=await POST(f.request([f.mutation('warehouses','duplicate',{...payload,name:'back STORE'})]));expect(duplicate.status).toBe(409);expect(await duplicate.json()).not.toHaveProperty('acknowledged');
+    const bad=await POST(f.request([f.mutation('warehouses','bad',{...payload,name:' '})]));expect(bad.status).toBe(400);
+    const employee=serverFixture('attendant');expect((await POST(employee.request([employee.mutation('warehouses','denied',payload)]))).status).toBe(403);
+    expect(f.records().stockMovement.size).toBe(0);
+  });
+  it("rejects a foreign location on a new batch before creating its receipt",async()=>{
+    const f=serverFixture();f.records().warehouse.set('foreign',{id:'foreign',shop_id:'shop-B',name:'Private',active:true});f.records().product.set('p',{id:'p',shop_id:'shop-A'});
+    const result=await POST(f.request([f.mutation('batches','b',{shop_id:'shop-A',product_id:'p',warehouse_id:'foreign',ledger_tracked:true,receive_id:'r',batch_code:'B',unit_cost:1000,created_at:'2026-11-30T09:00:00.000Z'})]));expect(result.status).toBe(403);expect(await result.json()).not.toHaveProperty('acknowledged');expect(f.records().batch.size).toBe(0);
+  });
+
 });

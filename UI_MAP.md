@@ -450,3 +450,7 @@ Step 07 access freshness: returning to the tab, focusing it, or a native session
 ## Step 08 safe second-device entry
 
 Setup → Join existing shop now explains the owner-account connection and links to `/app/workspace`; it no longer asks for a shop code/PIN or runs the partial legacy importer. Workspace → Connect till remains the existing authenticated atomic connection flow. The shop-created screen displays a reference code without advertising it as a pairing credential. Existing books/paired credentials and offline sales are unchanged. See STEP08_DEVICE_ACCEPTANCE.md for the physical drill.
+
+## Step 13 warehouse locations — D63
+
+`/app/warehouse` requires a current branch owner/manager PIN. Add location (1–80 character unique name), select All / Till-unassigned / a local location, search products, and inspect per-SKU quantities, cost-based values and negative/estimated warnings. Empty locations prompt Receive goods. No first-shop fallback, cross-branch switch or transfer-success claim. `/stock/receive` adds Receive into; named locations lock batch tracking on and each queued line shows its location. Batch lists and post-sale allocation notes show storage names. All controls work from cached pages offline. Physical transfers remain Step 14.

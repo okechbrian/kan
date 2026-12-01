@@ -85,7 +85,7 @@ function validateSale(opts: RecordSaleOpts): number {
 
 export async function recordSale(
   opts: RecordSaleOpts
-): Promise<{ saleId: string; total: number; change: number;warnings:string[] }> {
+): Promise<{ saleId: string; total: number; change: number;warnings:string[];allocations:string[] }> {
   const { shopId, shiftId, userId, lines, tenders, customerId, note } = opts;
 
   const total = validateSale(opts);
@@ -95,7 +95,7 @@ export async function recordSale(
     db.sale_lines,
     db.tenders,
     db.stock_movements,
-    db.products, db.shifts, db.users, db.shops, db.customers,db.batches,
+    db.products, db.shifts, db.users, db.shops, db.customers,db.batches,db.warehouses,
   ];
   if (tenders.some((t) => t.method === "credit")) {
     tables.push(db.deni_ledger);
@@ -104,7 +104,7 @@ export async function recordSale(
   const saleId = generateId();
   const now = new Date().toISOString();
   let cashChange = 0;
-  const warnings:string[]=[];
+  const warnings:string[]=[],allocations:string[]=[];
   const saleLines: {
     id: string;
     sale_id: string;
@@ -151,6 +151,7 @@ export async function recordSale(
       if(allocation.expired)warnings.push(`${product.name}: expired batches were excluded. Do not sell expired goods.`);
       if(allocation.shortfall)warnings.push(`${product.name}: ${allocation.shortfall} units recorded without a batch; review stock.`);
       for(const slice of allocation.slices){
+        if(product.expiry_tracked){const lot=batches.find(b=>b.id===slice.batchId);const location=lot?.warehouse_id?await db.warehouses.get(lot.warehouse_id):null;if(lot?.warehouse_id&&location?.shop_id!==shopId)throw new Error("Batch location access denied");allocations.push(`${product.name}: ${slice.qty} ${product.unit} from ${location?.name??"Till / unassigned"}${lot?` · ${lot.batch_code}`:" · no batch"}`);}
        saleLines.push({id:generateId(),sale_id:saleId,product_id:line.productId,qty:slice.qty,unit_price:line.unitPrice,line_total:line.unitPrice*slice.qty,buying_price_snapshot:slice.cost,batch_id:slice.batchId});
        stockMovements.push({id:generateId(),shop_id:shopId,product_id:line.productId,type:"sale",qty_delta:-slice.qty,reason:"",user_id:userId,created_at:now,ref_id:saleId,batch_id:slice.batchId,unit_cost:slice.cost});
       }
@@ -224,7 +225,7 @@ export async function recordSale(
 
   void syncNow();
 
-  return { saleId, total, change: cashChange,warnings };
+  return { saleId, total, change: cashChange,warnings,allocations };
 }
 
 export async function recordDeniCollection(opts: {

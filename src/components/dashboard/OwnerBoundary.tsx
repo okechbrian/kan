@@ -23,7 +23,7 @@ export function OwnerBoundary({ children }: { children: ReactNode }) {
           if (active) {setAccess(!current||current.role==="owner"?{path,key:"cloud-owner"}:null);setChecked(path);}
           return;
         }
-        const permission: Permission | undefined = ({"/app/products":"manage_products","/app/customers":"manage_customers","/app/reports":"view_reports"} as Record<string,Permission>)[path];
+        const permission: Permission | undefined = ({"/app/warehouse":"manage_stock","/app/products":"manage_products","/app/customers":"manage_customers","/app/reports":"view_reports"} as Record<string,Permission>)[path];
         const actor = permission ? await permissionContext(permission) : await ownerContext();
         if (active) setAccess({ path, key: `${actor.userId}:${actor.shopId}` });
       } catch { if (active) setAccess(null); }

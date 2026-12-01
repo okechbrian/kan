@@ -61,7 +61,7 @@ export function validateBackup(input: unknown): BackupData {
   const lookup = (table: string, id: string) => indexed.get(table)?.get(id);
   for (const name of BACKUP_TABLES) for (const row of data[name]) {
     if (name === "users" && (!businesses.has(row.business_id) || (row.shop_id && lookup("shops",row.shop_id)?.business_id !== row.business_id))) throw new Error("Foreign backup user");
-    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",variant_of_id:"products",batch_id:"batches",customer_id:"customers",user_id:"users"})) {
+    for (const [field, table] of Object.entries({shift_id:"shifts",sale_id:"sales",product_id:"products",variant_of_id:"products",batch_id:"batches",warehouse_id:"warehouses",customer_id:"customers",user_id:"users"})) {
       if (!row[field]) continue;
       const parent=lookup(table,row[field]);
       if (!parent) throw new Error("Unknown backup reference");

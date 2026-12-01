@@ -160,7 +160,7 @@ export default function SellPage() {
         tenders: tenders.map((t) => ({ method: t.method, amount: t.amount })),
         total: totalSnap,
       });
-      setSaleWarnings(result.warnings);
+      setSaleWarnings([...result.warnings,...result.allocations]);
       setToast("Sold");
       setTimeout(() => setToast(""), 4500);
     } catch (err) {
@@ -201,7 +201,7 @@ export default function SellPage() {
       </header>
 
         {products.some(p=>p.expiry_tracked)?<p className="mx-4 my-3 rounded-xl bg-amber-50 p-3 text-sm text-kan-navy">Batch tracking: expired lots are excluded. Shortages remain unallocated and never block a sale. Do not sell expired goods.</p>:null}
-      {saleWarnings.length?<div role="status" className="mx-4 my-3 rounded-xl bg-amber-50 p-3 text-sm text-kan-navy">{saleWarnings.map((warning,index)=><p key={index}>{warning}</p>)}</div>:null}
+      {saleWarnings.length?<div role="status" className="mx-4 my-3 rounded-xl bg-amber-50 p-3 text-sm text-kan-navy">{saleWarnings.map((warning,index)=><p key={index} className="break-words">{warning}</p>)}</div>:null}
       {lowStockCount > 0 && (
         <div className="flex items-center gap-2 border-b border-kan-guava/40 bg-kan-guava/20 px-4 py-2 print:hidden">
           <AlertTriangle className="h-4 w-4 shrink-0 text-kan-navy" />
