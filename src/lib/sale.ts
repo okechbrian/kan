@@ -1,3 +1,4 @@
+import {quotePricing,parsePricing,overridePricing,assertPromotionPrice,parsePromotion} from "./commerce/pricing";
 import Dexie from "dexie";
 import { db } from "./db";
 import { generateId } from "./uuid";
@@ -10,6 +11,8 @@ export type SaleLineInput = {
   productId: string;
   qty: number;
   unitPrice: number;
+  pricing?: string;
+  overrideReason?: string;
 };
 
 export type TenderInput = {
@@ -113,6 +116,7 @@ export async function recordSale(
     unit_price: number;
     line_total: number;
     buying_price_snapshot: number;
+    pricing: string;
     batch_id?:string|null;
   }[] = [];
   const stockMovements: {
@@ -142,7 +146,13 @@ export async function recordSale(
         throw new Error("Product not found");
       }
 
-      if (actor?.role !== "owner" && line.unitPrice !== product.selling_price) throw new Error("Owner only: price override");
+      const shop=await db.shops.get(shopId);if(!shop)throw new Error("Shop not found");
+      const quoted=quotePricing(product,shop.business_id,now);
+      let pricing=line.pricing?parsePricing(line.pricing):line.unitPrice===quoted.unitPrice?quoted:overridePricing(quoted,line.unitPrice,line.overrideReason,actor?.role??"");
+      if(pricing.unitPrice!==line.unitPrice||pricing.listPrice!==product.selling_price)throw new Error("Price changed. Review the cart before charging.");
+      if(pricing.source==="override")pricing=overridePricing(quoted,line.unitPrice,pricing.reason,actor?.role??"");
+      else if(pricing.source==="promotion")assertPromotionPrice(parsePromotion(product.promotion),pricing,product.id,shopId,shop.business_id,now);
+      else if(pricing.unitPrice!==quoted.unitPrice)throw new Error("Promotion changed. Review the cart before charging.");
 
       const batches=product.expiry_tracked?await db.batches.where("product_id").equals(product.id).filter(b=>b.shop_id===shopId).toArray():[];
       const movements=product.expiry_tracked?await db.stock_movements.where("product_id").equals(product.id).toArray():[];
@@ -152,7 +162,7 @@ export async function recordSale(
       if(allocation.shortfall)warnings.push(`${product.name}: ${allocation.shortfall} units recorded without a batch; review stock.`);
       for(const slice of allocation.slices){
         if(product.expiry_tracked){const lot=batches.find(b=>b.id===slice.batchId);const location=lot?.warehouse_id?await db.warehouses.get(lot.warehouse_id):null;if(lot?.warehouse_id&&location?.shop_id!==shopId)throw new Error("Batch location access denied");allocations.push(`${product.name}: ${slice.qty} ${product.unit} from ${location?.name??"Till / unassigned"}${lot?` · ${lot.batch_code}`:" · no batch"}`);}
-       saleLines.push({id:generateId(),sale_id:saleId,product_id:line.productId,qty:slice.qty,unit_price:line.unitPrice,line_total:line.unitPrice*slice.qty,buying_price_snapshot:slice.cost,batch_id:slice.batchId});
+       saleLines.push({id:generateId(),sale_id:saleId,product_id:line.productId,qty:slice.qty,unit_price:line.unitPrice,line_total:line.unitPrice*slice.qty,buying_price_snapshot:slice.cost,batch_id:slice.batchId,pricing:JSON.stringify(pricing)});
        stockMovements.push({id:generateId(),shop_id:shopId,product_id:line.productId,type:"sale",qty_delta:-slice.qty,reason:"",user_id:userId,created_at:now,ref_id:saleId,batch_id:slice.batchId,unit_cost:slice.cost});
       }
 

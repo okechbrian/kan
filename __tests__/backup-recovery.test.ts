@@ -20,7 +20,7 @@ async function books(){
  const shop=(await db.shops.toArray())[0],owner=(await db.users.toArray())[0],product=(await db.products.toArray())[0];
  await db.outbox.clear();
  await db.shifts.add({id:"shift",shop_id:shop.id,user_id:owner.id,status:"open",opened_at:new Date().toISOString(),closed_at:null,opening_float:50000,counted_cash:null,expected_cash:null,variance:null});
- await recordSale({shopId:shop.id,userId:owner.id,shiftId:"shift",lines:[{productId:product.id,qty:2,unitPrice:5000}],tenders:[{method:"cash",amount:10000}]});
+ await recordSale({shopId:shop.id,userId:owner.id,shiftId:"shift",lines:[{productId:product.id,qty:2,unitPrice:5000,overrideReason:"Agreed fixture price"}],tenders:[{method:"cash",amount:10000}]});
  return {shop,owner,product};
 }
 describe("backup recovery",()=>{

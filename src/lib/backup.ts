@@ -1,3 +1,4 @@
+import {parsePromotion,parsePricing} from "./commerce/pricing";
 import Dexie from "dexie";
 import {batchBalance,validateBatchDates} from "./commerce/batch-ledger";
 import {warmPhotosForBackup} from "./commerce/product-photo-cache";
@@ -55,6 +56,8 @@ export function validateBackup(input: unknown): BackupData {
     if (["sale_lines", "tenders"].includes(name) && !sales.has(row.sale_id)) throw new Error("Unknown backup sale");
     if (["sale_lines", "stock_movements", "batches"].includes(name) && !products.has(row.product_id)) throw new Error("Unknown backup product");
   }
+  for(const product of data.products)if(product.promotion){const rule=parsePromotion(product.promotion);if(rule.productId!==product.id||rule.shopId!==product.shop_id||rule.businessId!==data.shops.find((shop:any)=>shop.id===product.shop_id)?.business_id)throw new Error("Foreign backup promotion");}
+  for(const line of data.sale_lines)if(line.pricing){const price=parsePricing(line.pricing);if(price.unitPrice!==line.unit_price)throw new Error("Backup pricing does not match sale line");if(price.source==="override"){const sale=data.sales.find((row:any)=>row.id===line.sale_id),user=data.users.find((row:any)=>row.id===sale?.user_id);if(user?.role!=="owner")throw new Error("Backup price override requires owner");}}
   for(const product of data.products)if(product.photo_cache&&(typeof product.photo_cache!=="string"||!product.photo_cache.startsWith("data:image/")||!validProductPhoto(product.photo_cache)))throw new Error("Invalid cached product photo");
   data.uncached_photos=data.products.filter((row:any)=>isPrivateProductPhoto(row.photo_url??"")&&!row.photo_cache).length;
   const indexed = new Map<string, Map<string, any>>(BACKUP_TABLES.map((name) => [name,new Map(data[name].map((row: any) => [row.id,row]))]));

@@ -19,7 +19,7 @@ async function fixture() {
 }
 async function sell(method: "cash" | "credit" = "cash") {
   const f = await fixture();
-  const sale = await recordSale({ shopId: f.shop.id, shiftId: "shift", userId: f.owner.id, customerId: method === "credit" ? "customer" : undefined, lines: [{ productId: f.product.id, qty: 1, unitPrice: 5000 }], tenders: method === "credit" ? [{ method, amount: 2000 }, { method, amount: 3000 }] : [{ method, amount: 5000 }] });
+  const sale = await recordSale({ shopId: f.shop.id, shiftId: "shift", userId: f.owner.id, customerId: method === "credit" ? "customer" : undefined, lines: [{ productId: f.product.id, qty: 1, unitPrice:5000,overrideReason:"Agreed fixture price" }], tenders: method === "credit" ? [{ method, amount: 2000 }, { method, amount: 3000 }] : [{ method, amount: 5000 }] });
   return { ...f, ...sale };
 }
 function session(userId: string, shopId: string) {
@@ -31,7 +31,7 @@ function session(userId: string, shopId: string) {
 describe("audit regression — ledger integrity", () => {
   it("rejects missing/closed shifts and foreign products without writing a sale", async () => {
     const { shop, owner, product } = await fixture();
-    const opts = { shopId: shop.id, shiftId: "missing", userId: owner.id, lines: [{ productId: product.id, qty: 1, unitPrice: 5000 }], tenders: [{ method: "cash" as const, amount: 5000 }] };
+    const opts = { shopId: shop.id, shiftId: "missing", userId: owner.id, lines: [{ productId: product.id, qty: 1, unitPrice:5000,overrideReason:"Agreed fixture price" }], tenders: [{ method: "cash" as const, amount: 5000 }] };
     await expect(recordSale(opts)).rejects.toThrow("Till is not open");
     await db.shifts.update("shift", { status: "closed" });
     await expect(recordSale({ ...opts, shiftId: "shift" })).rejects.toThrow("Till is not open");
@@ -43,7 +43,7 @@ describe("audit regression — ledger integrity", () => {
   it("rejects foreign customers and inactive actors", async () => {
     const { shop, owner, product } = await fixture();
     await db.customers.update("customer", { shop_id: "foreign-shop" });
-    const opts = { shopId: shop.id, shiftId: "shift", userId: owner.id, customerId: "customer", lines: [{ productId: product.id, qty: 1, unitPrice: 5000 }], tenders: [{ method: "credit" as const, amount: 5000 }] };
+    const opts = { shopId: shop.id, shiftId: "shift", userId: owner.id, customerId: "customer", lines: [{ productId: product.id, qty: 1, unitPrice:5000,overrideReason:"Agreed fixture price" }], tenders: [{ method: "credit" as const, amount: 5000 }] };
     await expect(recordSale(opts)).rejects.toThrow("Customer not found");
     await db.users.update(owner.id, { active: false });
     await expect(recordSale(opts)).rejects.toThrow("Shop access denied");
@@ -101,7 +101,7 @@ describe("audit regression — ledger integrity", () => {
   it("does not upload stale product/customer snapshots for projection-only changes", async () => {
     const {shop,owner,product} = await fixture();
     await db.outbox.clear();
-    await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,customerId:"customer",lines:[{productId:product.id,qty:1,unitPrice:5000}],tenders:[{method:"credit",amount:5000}]});
+    await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,customerId:"customer",lines:[{productId:product.id,qty:1,unitPrice:5000,overrideReason:"Agreed fixture price"}],tenders:[{method:"credit",amount:5000}]});
     const rows=await db.outbox.toArray();
     expect(rows.filter((row) => ["products","customers"].includes(row.table))).toHaveLength(0);
     expect(rows.some((row) => row.table === "deni_ledger")).toBe(true);
@@ -129,7 +129,7 @@ describe("audit regression — dashboard and backups", () => {
   it("exports every business table and restores newer books on a fresh database", async () => {
     const { shop, owner, product } = await fixture();
     await recordExpense({shopId:shop.id,userId:owner.id,category:"Transport",amount:1000,description:"Boda",method:"cash"});
-    const sale = await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,lines:[{productId:product.id,qty:1,unitPrice:5000}],tenders:[{method:"cash",amount:5000}]});
+    const sale = await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,lines:[{productId:product.id,qty:1,unitPrice:5000,overrideReason:"Agreed fixture price"}],tenders:[{method:"cash",amount:5000}]});
     await db.bookings.add({id:"booking",shop_id:shop.id,customer_name:"Mary",customer_phone:"",service_name:"Hair",staff_name:"",scheduled_at:new Date().toISOString(),duration_min:30,deposit_ugx:0,status:"scheduled",created_at:new Date().toISOString()});
     const backup = await exportBackup();
     expect(Array.from(BACKUP_TABLES).sort()).toEqual(db.tables.map((table) => table.name).filter((name) => !["devices", "outbox"].includes(name)).sort());

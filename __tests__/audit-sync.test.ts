@@ -47,7 +47,7 @@ describe("audit regression — durable client sync", () => {
     await db.shifts.add({id:"shift",shop_id:shop.id,user_id:owner.id,opened_at:new Date().toISOString(),closed_at:null,opening_float:50000,counted_cash:null,expected_cash:null,variance:null,status:"open"});
     await db.customers.add({id:"customer",shop_id:shop.id,name:"Customer",phone:"",notes:"",balance:0,server_updated_at:new Date().toISOString()});
     await db.outbox.clear();
-    await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,customerId:"customer",lines:[{productId:product.id,qty:1,unitPrice:5000}],tenders:[{method:"credit",amount:5000}]});
+    await recordSale({shopId:shop.id,shiftId:"shift",userId:owner.id,customerId:"customer",lines:[{productId:product.id,qty:1,unitPrice:5000,overrideReason:"Agreed fixture price"}],tenders:[{method:"credit",amount:5000}]});
     const pending=await db.outbox.toArray();
     const requests:unknown[]=[];
     vi.stubGlobal("fetch",vi.fn(async (_url:unknown, options:any) => {
@@ -107,7 +107,7 @@ describe("audit regression — durable client sync", () => {
 function serverFixture(role = "owner") {
   vi.stubEnv("DATABASE_URL","postgresql://test.invalid/audit");
   let records: Record<string, Map<string, any>> = {};
-  const tables = ["shop","user","product","customer","shift","sale","saleLine","tender","stockMovement","deniLedger","cashMovement","expense","warehouse","batch"];
+  const tables = ["shop","user","product","customer","shift","sale","saleLine","tender","stockMovement","deniLedger","cashMovement","expense","warehouse","batch","auditEvent"];
   for (const table of tables) records[table] = new Map();
   records.shop.set("shop-A",{id:"shop-A",business_id:"business-A",active:true});
   records.shop.set("shop-B",{id:"shop-B",business_id:"business-B",active:true});
@@ -135,7 +135,7 @@ function serverFixture(role = "owner") {
     return Array.from(sums, ([customer_id, amount]) => ({customer_id, _sum: {amount}}));
   });
   tx.subscription = {findFirst:vi.fn(async()=>({plan:"basic"}))};
-  tx.auditEvent = {count:vi.fn(async()=>0),create:vi.fn(async({data}:any)=>data)};
+  tx.auditEvent = {...tx.auditEvent,count:vi.fn(async()=>0)};
   tx.device = {findUnique:vi.fn(async ({where}:any) => where.token === "shop-A-token" ? {id:"device-A",shop_id:"shop-A",shop:records.shop.get("shop-A")} : null)};
   const prisma = {...tx,$disconnect:vi.fn(async () => {}),$transaction:vi.fn(async (callback:any) => {
     const before = structuredClone(records);
@@ -274,7 +274,7 @@ describe("audit regression — server authorization and commit acknowledgements"
   it("persists a balanced sale atomically and rejects a second device's duplicate void", async () => {
     const f=serverFixture();
     f.records().user.set("owner",{...f.records().user.get("owner"),id:"owner",business_id:"business-A",shop_id:null,role:"owner",active:true});
-    f.records().product.set("product",{id:"product",shop_id:"shop-A"});
+    f.records().product.set("product",{id:"product",shop_id:"shop-A",selling_price:5000});
     f.records().shift.set("shift",{id:"shift",shop_id:"shop-A"});
     const sale={shop_id:"shop-A",shift_id:"shift",user_id:"owner",customer_id:null,total:5000,status:"completed",void_reason:"",note:"",created_at:"2026-11-26T09:00:00Z"};
     const batch=[f.mutation("sales","sale",sale),f.mutation("sale_lines","line",{sale_id:"sale",product_id:"product",qty:1,unit_price:5000,line_total:5000,buying_price_snapshot:4000}),f.mutation("tenders","tender",{sale_id:"sale",method:"cash",amount:5000,amount_tendered:5000,change:0})];

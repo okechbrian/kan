@@ -36,6 +36,7 @@ export interface Product {
   name: string;
   unit: string;
   sku_code: string;
+  promotion?: string;
   selling_price: number;
   buying_price: number;
   stock_qty: number;
@@ -132,6 +133,7 @@ export interface SaleLine {
   qty: number;
   unit_price: number;
   line_total: number;
+  pricing?: string;
   buying_price_snapshot: number;
   batch_id?: string | null;
 }

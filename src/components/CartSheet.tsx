@@ -1,5 +1,7 @@
 "use client";
 
+import {useState} from "react";
+import {parsePricing} from "../lib/commerce/pricing";
 import { Minus, Plus, X } from "lucide-react";
 import { ugx } from "../lib/money";
 
@@ -8,6 +10,7 @@ export interface CartLine {
   name: string;
   unitPrice: number;
   qty: number;
+  pricing?: string;
 }
 
 interface CartSheetProps {
@@ -15,14 +18,18 @@ interface CartSheetProps {
   onUpdateQty: (productId: string, qty: number) => void;
   onRemove: (productId: string) => void;
   onCharge: () => void;
+  canOverride?:boolean;
+  onPrice?:(id:string,price:number,reason:string)=>void;
+  onResetPrice?:(id:string)=>void;
 }
 
 export function CartSheet({
   lines,
   onUpdateQty,
   onRemove,
-  onCharge,
+  onCharge,canOverride,onPrice,onResetPrice,
 }: CartSheetProps) {
+  const [prices,setPrices]=useState<Record<string,string>>({}),[reasons,setReasons]=useState<Record<string,string>>({});
   if (lines.length === 0) return null;
 
   const total = lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
@@ -34,7 +41,7 @@ export function CartSheet({
           {lines.map((line) => (
             <div
               key={line.productId}
-              className="flex items-center justify-between py-2"
+              className="flex flex-wrap items-center justify-between gap-y-2 py-2"
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-kan-navy">
@@ -49,7 +56,7 @@ export function CartSheet({
                   type="button"
                   aria-label={`Decrease ${line.name}`}
                   onClick={() => onUpdateQty(line.productId, line.qty - 1)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-kan-navy/10 text-kan-navy active:bg-kan-navy/20"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg bg-kan-navy/10 text-kan-navy active:bg-kan-navy/20"
                 >
                   <Minus className="h-4 w-4" />
                 </button>
@@ -60,7 +67,7 @@ export function CartSheet({
                   type="button"
                   aria-label={`Increase ${line.name}`}
                   onClick={() => onUpdateQty(line.productId, line.qty + 1)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-kan-navy/10 text-kan-navy active:bg-kan-navy/20"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg bg-kan-navy/10 text-kan-navy active:bg-kan-navy/20"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -68,11 +75,13 @@ export function CartSheet({
                   type="button"
                   aria-label={`Remove ${line.name}`}
                   onClick={() => onRemove(line.productId)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-kan-guava/20 text-kan-navy active:bg-kan-guava/40"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg bg-kan-guava/20 text-kan-navy active:bg-kan-guava/40"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {line.pricing&&parsePricing(line.pricing).source!=="catalogue"?<p className="w-full break-words text-sm text-kan-navy">List {ugx(parsePricing(line.pricing).listPrice)} · {parsePricing(line.pricing).source==="promotion"?"Promotion":`Owner price: ${parsePricing(line.pricing).reason}`}</p>:null}
+              {canOverride?<details className="w-full text-sm"><summary className="min-h-[44px] cursor-pointer py-3 font-bold">Change price for {line.name}</summary><div className="space-y-2 pb-2"><label className="block">Unit price for {line.name}<input className="input min-h-[44px] w-full" inputMode="numeric" value={prices[line.productId]??String(line.unitPrice)} onChange={e=>setPrices({...prices,[line.productId]:e.target.value})}/></label><label className="block">Reason for {line.name}<input className="input min-h-[44px] w-full" maxLength={160} value={reasons[line.productId]??""} onChange={e=>setReasons({...reasons,[line.productId]:e.target.value})}/></label><div className="flex flex-wrap gap-2"><button className="btn-primary min-h-[44px]" type="button" onClick={()=>onPrice?.(line.productId,Number(prices[line.productId]??line.unitPrice),reasons[line.productId]??"")}>Apply owner price for {line.name}</button><button className="btn-secondary min-h-[44px]" type="button" onClick={()=>onResetPrice?.(line.productId)}>Use list / promotion for {line.name}</button></div></div></details>:null}
             </div>
           ))}
         </div>

@@ -34,7 +34,7 @@ export function outboxMiddleware(core: DBCore): DBCore {
               // Stock and deni balances are derived fields. A sale/collection must not
               // upload a stale catalogue snapshot just because its projection changed.
               if (previous[index] && ["products", "customers", "batches"].includes(name)) {
-                const ignored = new Set(["stock_qty", "balance", "server_updated_at", "published_online", "photo_cache", ...(name==="batches"?["quantity"]:[])]);
+                const ignored = new Set(["stock_qty", "balance", "server_updated_at", "published_online", "photo_cache", "promotion", ...(name==="batches"?["quantity"]:[])]);
                 const fields = new Set([...Object.keys(row), ...Object.keys(previous[index])]);
                 changedFields = Array.from(fields).filter((key) => !ignored.has(key) && row[key] !== previous[index][key]);
                 if (!changedFields.length) return [];

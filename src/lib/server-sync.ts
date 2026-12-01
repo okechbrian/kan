@@ -1,3 +1,4 @@
+import {rememberCataloguePrice,validatePricingLine} from "./server-pricing";
 import {warehouseName} from "./commerce/warehouse-name";
 import {validateBatchSync,BatchLedgerError} from "./server-batches";
 import {validateBatchDates,batchBalance} from "./commerce/batch-ledger";
@@ -24,7 +25,7 @@ type Tx = Prisma.TransactionClient;
 // Prisma's generated delegate union has incompatible method overloads; validate at the protocol boundary.
 function model(tx: Tx, table: string): any { return (tx as any)[DELEGATES[table]]; }
 const APPEND = new Set(["sales", "sale_lines", "tenders", "stock_movements", "deni_ledger", "cash_movements"]);
-const LOCAL_ONLY = new Set(["stock_qty", "balance", "published_online", "photo_cache"]);
+const LOCAL_ONLY = new Set(["stock_qty", "balance", "published_online", "photo_cache", "promotion"]);
 const PRODUCT_SELECT=Object.fromEntries(Prisma.dmmf.datamodel.models.find(model=>model.name==="Product")!.fields.filter(field=>field.kind==="scalar"&&field.name!=="photo_data").map(field=>[field.name,true]));
 function photoReference(id:string,image:string){return `/api/catalogue/photos/${encodeURIComponent(id)}?v=${createHash("sha256").update(image).digest("hex")}`;}
 
@@ -202,6 +203,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   if(mutations.some(item=>item.table==="products"))for(const row of await tx.product.findMany({where:{shop_id:identity.shopId},select:{id:true,barcode:true,sku_code:true}}))catalogueCodes.set(row.id,row);
   const warehouseNames=new Map<string,string>();
   if(mutations.some(item=>item.table==="warehouses"))for(const row of await tx.warehouse.findMany({where:{shop_id:identity.shopId}}))warehouseNames.set(row.id,row.name.trim().toLowerCase());
+  const newPricingLines=new Set<string>();
   let catalogueActiveDelta=0;
   const database = tx;
   const buffered = await bufferedClient(tx, mutations);
@@ -213,6 +215,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
       await assertRowScope(tx, table, row, identity);
       const delegate = model(tx, table);
       const existing = await delegate.findUnique({ where: { id: m.row_id } });
+      if(table==="sale_lines"&&!existing)newPricingLines.add(m.row_id);
       if (existing) await assertRowScope(tx, table, existing, identity);
       await assertReferences(tx, table, row, identity);
       if(table==="warehouses"){
@@ -260,6 +263,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
           const wanted=new Set([effective.barcode,effective.sku_code].filter(Boolean).map(catalogueCode));
           for(const product of Array.from(catalogueCodes.values()))if(product.id!==row.id&&[product.barcode,product.sku_code].some(code=>code&&wanted.has(catalogueCode(code))))throw new SyncError("Product code already used",409);
         }
+        if(existing&&effective.selling_price!==existing.selling_price)await rememberCataloguePrice(database,identity.businessId,identity.shopId,row.id,existing.selling_price);
         catalogueCodes.set(row.id,{id:row.id,barcode:effective.barcode??"",sku_code:effective.sku_code??""});
       }
       if (table === "shops") {
@@ -311,6 +315,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   for (const sale of changedSales) {
     const id = sale.id;
     if (!sale || sale.shop_id !== identity.shopId || !sale.sale_lines.length || sale.tenders.reduce((sum, t) => sum + t.amount, 0) !== sale.total || sale.sale_lines.reduce((sum, l) => sum + l.line_total, 0) !== sale.total || (sale.tenders.some((t) => t.method === "credit") && !sale.customer_id)) throw new SyncError("Sale does not balance", 409);
+    for(const line of sale.sale_lines)if(newPricingLines.has(line.id)){try{await validatePricingLine(tx,identity.businessId,identity.shopId,sale,line);}catch(error){throw new SyncError(error instanceof Error?error.message:"Invalid pricing",409);}}
     if (identity.actor.role !== "owner") {
       const movements = await tx.stockMovement.findMany({ where: { shop_id: identity.shopId, type: "sale", ref_id: id } });
       const quantities = new Map<string, number>();

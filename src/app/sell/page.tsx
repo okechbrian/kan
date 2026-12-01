@@ -9,6 +9,7 @@ import { getCurrentUser } from "../../lib/session";
 import { ugx } from "../../lib/money";
 import { findByCode } from "../../lib/hardware/barcode";
 import { isLowStock } from "../../lib/commerce/catalogue";
+import {quotePricing,parsePricing,overridePricing} from "../../lib/commerce/pricing";
 import { recordSale } from "../../lib/sale";
 import { CartSheet, type CartLine } from "../../components/CartSheet";
 import { PayModal, type PayTender } from "../../components/PayModal";
@@ -21,6 +22,8 @@ export default function SellPage() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [shift, setShift] = useState<Shift | null>(null);
+  const [role,setRole]=useState("");
+  const [businessId,setBusinessId]=useState("");
   const [shopName, setShopName] = useState("");
   const [momoNumber, setMomoNumber] = useState("");
   const [search, setSearch] = useState("");
@@ -44,6 +47,7 @@ export default function SellPage() {
 
       const shops = await db.shops.toArray();
       const currentShop = shops.find((s) => s.id === session.shopId);
+      setRole(session.role);setBusinessId(currentShop?.business_id??"");
       setShopName(currentShop?.name ?? "");
       setMomoNumber(currentShop?.momo_number ?? "");
 
@@ -67,8 +71,8 @@ export default function SellPage() {
       setLoading(false);
     }
     void load();
-    const refresh=()=>void load();window.addEventListener("kan-books",refresh);
-    return()=>window.removeEventListener("kan-books",refresh);
+    const refresh=()=>void load();const changed=()=>{setCart([]);setShowPay(false);void load();};window.addEventListener("kan-session",changed);window.addEventListener("kan-books",refresh);
+    return()=>{window.removeEventListener("kan-session",changed);window.removeEventListener("kan-books",refresh);};
   }, [router]);
 
   const filtered = search
@@ -94,7 +98,8 @@ export default function SellPage() {
         {
           productId: product.id,
           name: product.name,
-          unitPrice: product.selling_price,
+          unitPrice: quotePricing(product,businessId).unitPrice,
+          pricing: JSON.stringify(quotePricing(product,businessId)),
           qty: 1,
         },
       ];
@@ -140,6 +145,7 @@ export default function SellPage() {
           productId: line.productId,
           qty: line.qty,
           unitPrice: line.unitPrice,
+          pricing: line.pricing,
         })),
         tenders,
         customerId,
@@ -247,7 +253,7 @@ export default function SellPage() {
                   </p>
                   <div className="mt-1.5 flex items-baseline justify-between gap-1">
                     <p className="ugx-amount text-sm font-bold text-kan-navy">
-                      {ugx(p.selling_price)}
+                      {ugx(quotePricing(p,businessId).unitPrice)}
                     </p>
                     {isLowStock(p.stock_qty,p.reorder_level??5) && (
                       <span
@@ -289,7 +295,7 @@ export default function SellPage() {
                     <p className="text-xs text-kan-navy/55">{p.unit}</p>
                   </div>
                   <p className="ugx-amount text-sm font-bold text-kan-navy">
-                    {ugx(p.selling_price)}
+                    {ugx(quotePricing(p,businessId).unitPrice)}
                   </p>
                 </button>
               ))}
@@ -311,7 +317,10 @@ export default function SellPage() {
         lines={cart}
         onUpdateQty={updateQty}
         onRemove={removeLine}
-        onCharge={() => setShowPay(true)}
+        canOverride={role==="owner"}
+        onPrice={(id,price,reason)=>{try{const product=products.find(p=>p.id===id);if(!product)return;const snapshot=overridePricing(quotePricing(product,businessId),price,reason,role);setToast("");setCart(cart.map(l=>l.productId===id?{...l,unitPrice:price,pricing:JSON.stringify(snapshot)}:l));}catch(e){setToast(e instanceof Error?e.message:"Price could not be applied");}}}
+        onResetPrice={id=>{const product=products.find(p=>p.id===id);if(!product)return;const quote=quotePricing(product,businessId);setToast("");setCart(cart.map(l=>l.productId===id?{...l,unitPrice:quote.unitPrice,pricing:JSON.stringify(quote)}:l));}}
+        onCharge={()=>{let changed=false;const refreshed=cart.map(line=>{const product=products.find(p=>p.id===line.productId);if(!product)return line;const quote=quotePricing(product,businessId),old=line.pricing?parsePricing(line.pricing):null;const next=old?.source==="override"?overridePricing(quote,line.unitPrice,old.reason,role):quote;if(JSON.stringify(next)!==line.pricing)changed=true;return {...line,unitPrice:next.unitPrice,pricing:JSON.stringify(next)};});if(changed){setCart(refreshed);setToast("Prices refreshed. Review the cart, then charge.");}else setShowPay(true);}}
       />
 
       {showPay && (

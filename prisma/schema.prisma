@@ -169,6 +169,7 @@ model Product {
   name          String
   unit          String
   sku_code      String   @default("")
+  promotion     String   @default("")
   selling_price Int
   buying_price  Int
   stock_qty     Int      @default(0)
@@ -444,6 +445,7 @@ model SaleLine {
   qty                    Int
   unit_price             Int
   line_total             Int
+  pricing                String @default("")
   buying_price_snapshot  Int
 
   sale    Sale    @relation(fields: [sale_id], references: [id])

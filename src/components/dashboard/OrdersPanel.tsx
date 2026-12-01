@@ -1,4 +1,5 @@
 "use client";
+import {parsePricing} from "../../lib/commerce/pricing";
 
 import { ownerRows, ownerContext } from "../../lib/dashboard/access";
 
@@ -11,7 +12,7 @@ import { voidSale } from "../../lib/sale";
 import { DataTable, Modal } from "../ui";
 import { StatusBadge } from "../site/StatusBadge";
 
-type EnrichedSale = Sale & { methods: string; customerName: string };
+type EnrichedSale = Sale & { methods: string; customerName: string; pricingNotes:string[] };
 
 export function OrdersPanel() {
   const [rows, setRows] = useState<EnrichedSale[]>([]);
@@ -21,10 +22,10 @@ export function OrdersPanel() {
   const [feedback, setFeedback] = useState("");
 
   async function load() {
-    const [sales, tenders, customers] = await Promise.all([
+    const [sales, tenders, customers, lines, products] = await Promise.all([
       ownerRows(db.sales),
       ownerRows(db.tenders),
-      ownerRows(db.customers),
+      ownerRows(db.customers),ownerRows(db.sale_lines),ownerRows(db.products),
     ]);
     const custMap = new Map(customers.map((c) => [c.id, c.name]));
     const tenderBySale = new Map<string, Tender[]>();
@@ -38,6 +39,7 @@ export function OrdersPanel() {
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
       .map((s) => ({
         ...s,
+        pricingNotes:lines.filter(l=>l.sale_id===s.id).map(line=>{const label=products.find(p=>p.id===line.product_id)?.name??"Item";if(!line.pricing)return `${label}: legacy price ${ugx(line.unit_price)}; no pricing snapshot`;const price=parsePricing(line.pricing);return `${label}: ${line.qty} at ${ugx(price.unitPrice)}; list ${ugx(price.listPrice)}; ${price.source}${price.reason?": "+price.reason:""}${price.ruleId?"; rule "+price.ruleId:""}`;}),
         methods:
           (tenderBySale.get(s.id) ?? []).map((t) => t.method).join(", ") || "cash",
         customerName: s.customer_id ? custMap.get(s.customer_id) ?? "Customer" : "Walk-in",
@@ -136,9 +138,7 @@ export function OrdersPanel() {
             key: "date",
             header: "Date",
             render: (row) => (
-              <span className="text-xs text-navy/75">
-                {row.created_at.slice(0, 16).replace("T", " ")}
-              </span>
+              <div className="max-w-[240px] whitespace-normal text-sm text-navy/75"><p>{row.created_at.slice(0,16).replace("T"," ")}</p><details><summary className="min-h-[44px] cursor-pointer py-3 font-bold">Pricing audit</summary>{row.pricingNotes.map((note,i)=><p className="mb-2 break-words" key={i}>{note}</p>)}</details></div>
             ),
           },
           {
