@@ -1,163 +1,68 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { db, type Product, type Shop } from "../../lib/db";
-import { applyTransfer, validateTransfer, type TransferLine } from "../../lib/commerce/inventory";
-import { generateId } from "../../lib/uuid";
+import Link from "next/link";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {db} from "../../lib/db";
+import {getCurrentUser} from "../../lib/session";
+import {getDeviceToken,syncNow} from "../../lib/sync";
+import {setSyncProof} from "../../lib/sync-proof";
+import {generateId} from "../../lib/uuid";
+import {ugx} from "../../lib/money";
+import {compatibleTransferProducts,parseTransferDraft,transferManifest,type TransferDraft} from "../../lib/commerce/transfers";
 
-export function TransferForm() {
-  const [shops, setShops] = useState<Shop[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [fromShopId, setFromShopId] = useState("");
-  const [toShopId, setToShopId] = useState("");
-  const [lines, setLines] = useState<TransferLine[]>([]);
-  const [productId, setProductId] = useState("");
-  const [quantity, setQuantity] = useState(1);
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    async function load() {
-      const [allShops, allProducts] = await Promise.all([
-        db.shops.toArray(),
-        db.products.toArray(),
-      ]);
-      setShops(allShops);
-      setProducts(allProducts);
-      if (allShops[0]) setFromShopId(allShops[0].id);
-    }
-    void load();
-  }, []);
-
-  const availableProducts = products.filter((product) => product.shop_id === fromShopId);
-
-  function addLine() {
-    if (!productId || !Number.isInteger(quantity) || quantity <= 0) {
-      setMessage("Pick a product and a quantity above zero.");
-      return;
-    }
-    if (lines.some((line) => line.productId === productId)) {
-      setMessage("That product is already in the transfer.");
-      return;
-    }
-    setLines([...lines, { productId, quantity }]);
-    setProductId("");
-    setQuantity(1);
-    setMessage("");
+type Product={id:string;shop_id:string;name:string;unit:string;brand:string;variant_label:string;sku_code:string;barcode:string};
+type RecordRow={id:string;fromShopId:string;toShopId:string;status:string;manifest:unknown;createdAt:string};
+type Data={businessId:string;shops:{id:string;name:string;active:boolean}[];products:Product[];warehouses:{id:string;shop_id:string;name:string;active:boolean}[];transfers:RecordRow[];moreProducts:boolean;next:string|null};
+export function TransferForm(){
+ const [data,setData]=useState<Data|null>(null),[from,setFrom]=useState(''),[to,setTo]=useState(''),[fromLocation,setFromLocation]=useState(''),[toLocation,setToLocation]=useState(''),[lines,setLines]=useState<TransferDraft['lines']>([]),[product,setProduct]=useState(''),[target,setTarget]=useState(''),[quantity,setQuantity]=useState('1'),[note,setNote]=useState(''),[search,setSearch]=useState(''),[pin,setPin]=useState(''),[reason,setReason]=useState(''),[returned,setReturned]=useState(false),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[legacy,setLegacy]=useState(0),[statusFilter,setStatusFilter]=useState('all');
+ const actor=useRef<{id:string;businessId:string}|null>(null),draftId=useRef(''),key=useRef(''),lock=useRef(false),revision=useRef(0);
+ async function request(path:string,body?:unknown){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),40000);try{const response=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:controller.signal});let result;try{result=await response.json();}catch{throw new Error('Could not read the response. Refresh and retry the same action.');}if(!response.ok)throw new Error(result.error??'Transfer request failed');return result;}finally{clearTimeout(timer);}}
+ async function refresh(source=from,destination=to,q=search){const current=++revision.current;try{
+  const user=await getCurrentUser(),shop=user?await db.shops.get(user.shopId):null;
+  if(!user||user.role!=='owner'||!shop||!getDeviceToken())throw new Error('Connect and unlock this branch as owner before using transfers.');
+  const result:Data=await request('/api/platform/transfers?'+new URLSearchParams({from:source||user.shopId,to:destination,q,state:statusFilter}));if(result.businessId!==shop.business_id)throw new Error('Sign in to the owner account for this till’s business.');if(current!==revision.current)return;
+  actor.current={id:user.userId,businessId:shop.business_id};key.current='kan_transfer_draft_'+shop.business_id;
+  setData(result);setLegacy(await db.stock_transfers.filter(row=>row.business_id===shop.business_id).count());
+  if(!draftId.current){let saved: {id:string;draft:TransferDraft}|null=null;try{saved=JSON.parse(sessionStorage.getItem(key.current)||'null');if(saved)parseTransferDraft(saved.draft);}catch{saved=null;}
+   draftId.current=saved?.id||generateId();setFrom(saved?.draft.fromShopId||user.shopId);setTo(saved?.draft.toShopId||result.shops.find(s=>s.active&&s.id!==user.shopId)?.id||user.shopId);if(saved){setFromLocation(saved.draft.fromWarehouseId||'');setToLocation(saved.draft.toWarehouseId||'');setLines(saved.draft.lines);setNote(saved.draft.note);}
   }
-
-  async function submit() {
-    const error = validateTransfer({ fromShopId, toShopId, lines });
-    if (error) {
-      setMessage(`Cannot transfer: ${error.replace(/_/g, " ")}`);
-      return;
-    }
-    const from = new Map<string, number>();
-    const to = new Map<string, number>();
-    for (const product of products) {
-      if (product.shop_id === fromShopId) from.set(product.id, product.stock_qty);
-    }
-    const result = applyTransfer(from, to, lines);
-    const source = shops.find((shop) => shop.id === fromShopId);
-    await db.stock_transfers.add({
-      id: generateId(),
-      business_id: source?.business_id ?? "",
-      from_shop_id: fromShopId,
-      to_shop_id: toShopId,
-      lines: lines.map((line) => ({ product_id: line.productId, quantity: line.quantity })),
-      status: "pending",
-      created_at: new Date().toISOString(),
-      completed_at: null,
-    });
-    const warning = result.warnings.length
-      ? ` Warning: ${result.warnings.join(", ")}.`
-      : "";
-    setMessage(`Transfer recorded locally.${warning} Stock updates when sync is available.`);
-    setLines([]);
-  }
-
-  return (
-    <div className="space-y-4">
-      <label className="block text-sm font-semibold text-ink">
-        From shop
-        <select
-          value={fromShopId}
-          onChange={(event) => {
-            setFromShopId(event.target.value);
-            setLines([]);
-          }}
-          className="mt-1 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-base"
-        >
-          {shops.map((shop) => (
-            <option key={shop.id} value={shop.id}>
-              {shop.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="block text-sm font-semibold text-ink">
-        To shop
-        <select
-          value={toShopId}
-          onChange={(event) => setToShopId(event.target.value)}
-          className="mt-1 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-base"
-        >
-          <option value="">Choose a shop</option>
-          {shops
-            .filter((shop) => shop.id !== fromShopId)
-            .map((shop) => (
-              <option key={shop.id} value={shop.id}>
-                {shop.name}
-              </option>
-            ))}
-        </select>
-      </label>
-
-      <div className="rounded-xl border border-black/10 bg-white p-3">
-        <p className="text-sm font-semibold">Items to move</p>
-        <div className="mt-2 flex gap-2">
-          <select
-            value={productId}
-            onChange={(event) => setProductId(event.target.value)}
-            className="min-h-11 flex-1 rounded-lg border border-black/15 px-2 text-sm"
-          >
-            <option value="">Product</option>
-            {availableProducts.map((product) => (
-              <option key={product.id} value={product.id}>
-                {product.name}
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            min={1}
-            value={quantity}
-            onChange={(event) => setQuantity(parseInt(event.target.value, 10) || 0)}
-            className="min-h-11 w-16 rounded-lg border border-black/15 px-2 text-center text-sm"
-          />
-          <button onClick={addLine} className="btn-secondary px-3 py-2 text-sm">
-            Add
-          </button>
-        </div>
-        {lines.length > 0 ? (
-          <ul className="mt-3 space-y-1 text-sm">
-            {lines.map((line) => (
-              <li key={line.productId} className="flex justify-between">
-                <span>{products.find((p) => p.id === line.productId)?.name ?? "Product"}</span>
-                <span>{line.quantity}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-
-      <button onClick={() => void submit()} className="btn-primary w-full">
-        Record transfer
-      </button>
-      {message ? (
-        <p role="status" className="rounded-xl bg-kan-soft p-3 text-sm text-kan-dark">
-          {message}
-        </p>
-      ) : null}
-    </div>
-  );
+ }catch(error){if(current===revision.current){setData(null);setMessage(error instanceof Error?error.message:'Could not load transfers');}}finally{if(current===revision.current)setLoading(false);}}
+ const invalidate=useCallback(()=>{revision.current++;},[]);
+ useEffect(()=>{void refresh();const clear=()=>{revision.current++;actor.current=null;setData(null);setPin('');setMessage('Owner access changed. Unlock and refresh transfers.');};window.addEventListener('kan-session',clear);return()=>{invalidate();window.removeEventListener('kan-session',clear);};/* Initial access and branch selection are checked before data is shown. */
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[invalidate]);
+ useEffect(()=>{if(data&&from&&to)void refresh(from,to,search);
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ },[from,to,statusFilter]);
+ useEffect(()=>{if(key.current&&!lines.length)sessionStorage.removeItem(key.current);else if(key.current)sessionStorage.setItem(key.current,JSON.stringify({id:draftId.current,draft:{fromShopId:from,toShopId:to,fromWarehouseId:fromLocation||null,toWarehouseId:toLocation||null,lines,note}}));},[from,to,fromLocation,toLocation,lines,note]);
+ async function older(){if(!data?.next||lock.current)return;const current=revision.current;lock.current=true;setBusy(true);try{const result:Data=await request('/api/platform/transfers?'+new URLSearchParams({from,to,q:search,state:statusFilter,cursor:data.next}));if(current===revision.current)setData({...result,transfers:[...data.transfers,...result.transfers.filter(row=>!data.transfers.some(old=>old.id===row.id))]});}catch(error){setMessage(error instanceof Error?error.message:'Could not load older transfers');}finally{lock.current=false;setBusy(false);}}
+ function add(){if(!/^\d+$/.test(quantity)||Number(quantity)<=0||Number(quantity)>2147483647||!product||!target){setMessage('Choose both products and a positive whole quantity.');return;}if(lines.some(l=>l.productId===product||l.toProductId===target)){setMessage('Each product can appear only once per shipment.');return;}setLines([...lines,{productId:product,toProductId:target,quantity:Number(quantity)}]);setProduct('');setTarget('');setQuantity('1');setMessage('');}
+ async function post(action:string,id:string){if(lock.current)return;lock.current=true;setBusy(true);setMessage('');try{
+  if(!navigator.onLine)throw new Error('Internet is required for transfers. You can still sell offline.');const user=await getCurrentUser(),shop=user?await db.shops.get(user.shopId):null;if(!user||user.role!=='owner'||!shop||shop.business_id!==actor.current?.businessId||!getDeviceToken())throw new Error('Unlock this business as owner first.');
+  if(await db.outbox.filter(row=>row.synced_at===null).count())throw new Error('Sync this till’s pending books before transferring. Other offline tills may still have unsent activity.');
+  if(!/^\d{4,6}$/.test(pin))throw new Error('Enter your current owner PIN.');
+  const draft=action==='create'?parseTransferDraft({fromShopId:from,toShopId:to,fromWarehouseId:fromLocation||null,toWarehouseId:toLocation||null,lines,note}):undefined;
+  const result=await request('/api/platform/transfers',{id,action,draft,actor:{id:user.userId,pin},reason,returned});
+  if(action==='create'){sessionStorage.removeItem(key.current);setLines([]);draftId.current=generateId();setNote('');}
+  setSyncProof({id:user.userId,shopId:user.shopId,pin});const synced=action==='create'?{failed:0}:await syncNow();setMessage(`Transfer ${result.id.slice(0,8)}: ${result.status==='dispatched'?'in transit':result.status}.${synced.failed?' Transfer is posted; till refresh is incomplete. Unlock and sync without creating another shipment.':''}`);setReason('');setReturned(false);await refresh();
+ }catch(error){setMessage((error instanceof Error?error.message:'Request interrupted')+' If a response was lost, refresh and retry this same transfer/action; do not create a second shipment.');}finally{lock.current=false;setBusy(false);}}
+ const sourceProducts=data?.products.filter(p=>p.shop_id===from)??[],destinationProducts=data?.products.filter(p=>p.shop_id===to)??[],picked=sourceProducts.find(p=>p.id===product);
+ const locations=(shop:string)=>data?.warehouses.filter(w=>w.shop_id===shop&&w.active)??[];
+ const changeBranch=(value:string,which:'from'|'to')=>{if(which==='from'){setFrom(value);setFromLocation('');}else{setTo(value);setToLocation('');}setLines([]);setProduct('');setTarget('');};
+ return <div className="space-y-5 text-navy"><p className="text-sm">Transfers use committed cloud books and require internet, an owner account and owner PIN. Offline sales still work. Sync pending books first; other tills’ unsent work is not yet included.</p><div className="flex flex-wrap gap-3"><button className="btn-secondary" disabled={busy} onClick={()=>void refresh()}>Refresh transfers</button><Link href="/app/workspace" className="btn-secondary">Owner workspace</Link><Link href="/pin" className="btn-secondary">Unlock / sync till</Link></div><p role="status" className="break-words text-sm font-semibold">{message}</p>{loading?<p>Checking owner access…</p>:data?<>
+ {legacy?<p className="text-sm font-semibold text-amber-800">{legacy} old local transfer drafts were never posted by sync. Keep a backup and review them before creating replacements. They are not in transit.</p>:null}
+ <section className="space-y-3 border-y border-navy/15 py-4"><h2 className="text-xl font-bold">New shipment</h2>
+ <label htmlFor="transfer-from" className="block text-sm font-bold">From branch</label><select id="transfer-from" className="input min-h-[44px] w-full min-w-0" disabled={busy} value={from} onChange={e=>changeBranch(e.target.value,'from')}>{data.shops.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
+ <label htmlFor="transfer-from-location" className="block text-sm font-bold">From location</label><select id="transfer-from-location" className="input min-h-[44px] w-full min-w-0" disabled={busy} value={fromLocation} onChange={e=>{setFromLocation(e.target.value);setLines([]);}}><option value="">Till / unassigned</option>{locations(from).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select>
+ <label htmlFor="transfer-to" className="block text-sm font-bold">To branch</label><select id="transfer-to" className="input min-h-[44px] w-full min-w-0" disabled={busy} value={to} onChange={e=>changeBranch(e.target.value,'to')}>{data.shops.filter(s=>s.active).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
+ <label htmlFor="transfer-to-location" className="block text-sm font-bold">To location</label><select id="transfer-to-location" className="input min-h-[44px] w-full min-w-0" disabled={busy} value={toLocation} onChange={e=>{setToLocation(e.target.value);setLines([]);}}><option value="">Till / unassigned</option>{locations(to).map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select>
+ <label className="block text-sm font-bold">Find products in either branch<input className="input mt-1 min-h-[44px] w-full" value={search} onChange={e=>setSearch(e.target.value)} disabled={busy}/></label><button className="btn-secondary" disabled={busy} onClick={()=>void refresh(from,to,search)}>Find products</button>{data.moreProducts?<p className="text-sm">Showing 200 products. Narrow the search to find another SKU.</p>:null}
+ <label htmlFor="transfer-product" className="block text-sm font-bold">Source product</label><select id="transfer-product" className="input min-h-[44px] w-full min-w-0" value={product} disabled={busy} onChange={e=>{setProduct(e.target.value);setTarget('');}}><option value="">Choose product</option>{sourceProducts.map(p=><option key={p.id} value={p.id}>{p.name} ({p.unit})</option>)}</select>
+ <label htmlFor="transfer-target" className="block text-sm font-bold">Matching destination product</label><select id="transfer-target" className="input min-h-[44px] w-full min-w-0" disabled={busy} value={target} onChange={e=>setTarget(e.target.value)}><option value="">Choose mapped SKU</option>{destinationProducts.filter(p=>picked&&compatibleTransferProducts(picked,p)&&(from!==to||p.id===product)).map(p=><option key={p.id} value={p.id}>{p.name} ({p.unit})</option>)}</select><p className="text-sm">Units, brand and variant must match, with a matching name or code. If missing, copy the catalogue first; transfer never invents a product or converts units.</p>
+ <label className="block text-sm font-bold">Quantity<input className="input mt-1 min-h-[44px] w-full" inputMode="numeric" value={quantity} disabled={busy} onChange={e=>setQuantity(e.target.value)}/></label><button className="btn-secondary" disabled={busy||lines.length>=20} onClick={add}>Add transfer line</button>
+ {lines.map(l=><div key={l.productId} className="space-y-2 border-b border-navy/15 py-3"><p className="break-words text-sm">{data.products.find(p=>p.id===l.productId)?.name??l.productId} → {data.products.find(p=>p.id===l.toProductId)?.name??l.toProductId}: {l.quantity}</p><button className="btn-secondary" disabled={busy} onClick={()=>setLines(lines.filter(row=>row!==l))}>Remove line</button></div>)}
+ <label className="block text-sm font-bold">Shipment note (optional)<input className="input mt-1 min-h-[44px] w-full" value={note} maxLength={300} disabled={busy} onChange={e=>setNote(e.target.value)}/></label><button className="btn-primary w-full" disabled={busy||!lines.length} onClick={()=>void post('create',draftId.current)}>Save transfer draft</button><p className="text-sm">A draft reserves no stock. Dispatch removes the source quantities; full receipt adds destination lots. Shortages may go negative and remain explicit estimates.</p></section>
+ <section className="space-y-3"><h2 className="text-xl font-bold">Owner confirmation</h2><label className="block text-sm font-bold">Current owner PIN<input type="password" inputMode="numeric" autoComplete="off" maxLength={6} className="input mt-1 min-h-[44px] w-full" value={pin} onChange={e=>setPin(e.target.value)}/></label><label className="block text-sm font-bold">Cancellation reason<input className="input mt-1 min-h-[44px] w-full" value={reason} maxLength={300} onChange={e=>setReason(e.target.value)}/></label><label className="flex min-h-[44px] items-center gap-3 text-sm"><input type="checkbox" checked={returned} onChange={e=>setReturned(e.target.checked)}/>I confirm all dispatched goods returned to the source</label><p className="text-sm">Receive only the whole shipment after checking quantities and dates. Partial or damaged deliveries stay in transit for review. Expired goods must not be sold; a transferred expiry date is never reset.</p></section>
+ <section className="space-y-4"><h2 className="text-xl font-bold">Transfer history</h2><label htmlFor="transfer-status" className="block text-sm font-bold">Shipment state</label><select id="transfer-status" className="input min-h-[44px] w-full" value={statusFilter} disabled={busy} onChange={e=>setStatusFilter(e.target.value)}><option value="all">All states</option><option value="open">Open shipments</option><option value="dispatched">In transit</option><option value="completed">Received</option><option value="cancelled">Cancelled / returned</option></select>{!data.transfers.length?<p>No transfers yet. Save a draft above.</p>:data.transfers.map(row=>{let m;try{m=transferManifest(row.manifest);}catch{return <p key={row.id}>Legacy transfer {row.id}: review only; no posting is available.</p>;}return <article key={row.id} className="space-y-3 border-t border-navy/15 py-4" data-testid="transfer-row"><p className="break-all text-sm">Reference {row.id}</p><h3 className="break-words font-bold">{row.id.slice(0,8)} · {row.status==='dispatched'?'In transit':row.status}</h3><p className="break-words text-sm">{data.shops.find(s=>s.id===row.fromShopId)?.name??'Source'} → {data.shops.find(s=>s.id===row.toShopId)?.name??'Destination'}</p><p className="text-sm">{m.draft.lines.length} SKU lines. Draft note: {m.draft.note||'none'}</p>{m.preview?.map((line,i)=><p key={i} className="break-words text-sm">{line.name} → {line.targetName}: {line.quantity} {line.unit}</p>)}{m.slices.map((s,i)=><p key={i} className="break-words text-sm">{s.name}: {s.qty} {s.unit}, cost {ugx(s.cost)} each{s.estimated?' (estimate)':''}; expiry {s.expiry??'unknown'}</p>)}{m.warnings.map((w,i)=><p key={i} className="text-sm font-semibold text-amber-800">{w}</p>)}{m.cancelReason?<p className="text-sm">Returned/cancelled: {m.cancelReason}</p>:null}<div className="flex flex-wrap gap-3">{row.status==='pending'?<button className="btn-primary" disabled={busy} onClick={()=>void post('dispatch',row.id)}>Dispatch shipment</button>:null}{row.status==='dispatched'?<button className="btn-primary" disabled={busy} onClick={()=>void post('receive',row.id)}>Receive whole shipment</button>:null}{['pending','dispatched'].includes(row.status)?<button className="btn-secondary" disabled={busy} onClick={()=>void post('cancel',row.id)}>Cancel / return shipment</button>:null}</div></article>;})}{data.next?<button className="btn-secondary" disabled={busy} onClick={()=>void older()}>Load older transfers</button>:null}</section>
+ </>:<p className="text-sm">Sign in to the correct owner account, connect this till and unlock as owner, then refresh. No transfer is posted while this page is unavailable.</p>}</div>;
 }

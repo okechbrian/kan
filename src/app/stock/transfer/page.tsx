@@ -14,8 +14,8 @@ export default function TransferPage() {
         <div className="w-12" />
       </header>
       <p className="mb-4 text-xs text-ink/50">
-        Recorded locally and applied when sync is available. Negative stock is allowed
-        with a warning; a sale is never blocked.
+        Owner-controlled cloud transfers with dispatch, full receipt and confirmed return.
+        Offline till sales remain available.
       </p>
       <TransferForm />
     </main>

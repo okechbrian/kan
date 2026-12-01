@@ -80,7 +80,7 @@ export function WarehousePanel() {
           <p className="text-sm">{row.quantity} {row.unit} · {ugx(row.value)}{row.estimated ? " · estimate" : " · batch cost"}</p>
           {row.quantity < 0 ? <p className="text-sm font-bold text-amber-800">Negative balance. Review receipts, sales and physical stock.</p> : null}
         </article>)}</div>
-        <p className="text-sm">Changing this filter does not move stock or change the till’s branch. Transfers open in a later step.</p>
+        <p className="text-sm">Changing this filter does not move stock or change the till’s branch. Use the owner transfer tool to dispatch, receive or return goods.</p><Link href="/stock/transfer" className="btn-secondary">Owner stock transfers</Link>
       </section>
     </>}
   </div>;

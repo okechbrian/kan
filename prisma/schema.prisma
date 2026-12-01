@@ -219,6 +219,7 @@ model Batch {
   expiry_date  DateTime?
   created_at   DateTime  @default(now())
 
+  cost_estimated Boolean @default(false)
   ledger_tracked Boolean @default(false)
   batch_code String @default("")
   receive_id String @default("")

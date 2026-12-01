@@ -193,6 +193,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   const ids = new Set<string>();
   for (const m of mutations) {
     if (!m || !SYNC_TABLE_SET.has(m.table) || typeof m.id !== "string" || !m.id || ids.has(m.id) || typeof m.row_id !== "string" || !m.row_id || !["insert", "update", "void"].includes(m.op) || !m.payload || typeof m.payload !== "object" || Array.isArray(m.payload)) throw new SyncError("Invalid mutation");
+    if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("xfer:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("transfer_")||String(m.payload.ref_id??"").startsWith("xfer:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("xfer:")) throw new SyncError("Transfers are posted by the owner transfer service",403);
     ids.add(m.id);
     assertActor(m.table, m.payload, identity.actor);
   }
@@ -226,7 +227,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
        if(!existing&&!row.ledger_tracked)throw new SyncError("New batches require a ledger receipt");
        if(effective.ledger_tracked){try{validateBatchDates(effective.manufactured_date?String(effective.manufactured_date instanceof Date?effective.manufactured_date.toISOString():effective.manufactured_date).slice(0,10):null,effective.expiry_date?String(effective.expiry_date instanceof Date?effective.expiry_date.toISOString():effective.expiry_date).slice(0,10):null,new Date(effective.created_at).toISOString());}catch{throw new SyncError("Invalid batch dates");}
        if(typeof effective.receive_id!=="string"||!effective.receive_id||effective.receive_id.length>100||typeof effective.batch_code!=="string"||!effective.batch_code.trim()||effective.batch_code.length>80||!Number.isSafeInteger(effective.unit_cost)||effective.unit_cost<0)throw new SyncError("Invalid batch metadata");}
-       if(existing){for(const field of ['shop_id','product_id','warehouse_id','created_at','expiry_date','manufactured_date','unit_cost','batch_code','receive_id','ledger_tracked']){const canonical=(v:any)=>v instanceof Date?v.toISOString():['expiry_date','manufactured_date','created_at'].includes(field)&&v?new Date(v).toISOString():v??null;if(Object.hasOwn(row,field)&&canonical(row[field])!==canonical(existing[field]))throw new SyncError("Batch metadata is immutable",409);}}
+       if(existing){for(const field of ['shop_id','product_id','warehouse_id','created_at','expiry_date','manufactured_date','unit_cost','batch_code','receive_id','ledger_tracked','cost_estimated']){const canonical=(v:any)=>v instanceof Date?v.toISOString():['expiry_date','manufactured_date','created_at'].includes(field)&&v?new Date(v).toISOString():v??null;if(Object.hasOwn(row,field)&&canonical(row[field])!==canonical(existing[field]))throw new SyncError("Batch metadata is immutable",409);}}
       }
       const data = scalarData(table, row);
       const patch: Record<string, unknown> = { ...data };

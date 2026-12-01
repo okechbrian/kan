@@ -27,7 +27,7 @@ export function warehouseBalances(shopId: string, products: Product[], batches: 
     if (!Number.isSafeInteger(cost) || cost! < 0) throw new Error("Invalid location unit cost");
     row.quantity = integer(row.quantity + integer(movement.qty_delta));
     row.value = integer(row.value + integer(movement.qty_delta * cost!));
-    row.estimated ||= !batch;
+    row.estimated ||= !batch || !!batch.cost_estimated;
     result.set(key, row);
   }
   const rows = Array.from(result.values()).sort((a,b) => a.name.localeCompare(b.name) || (a.locationId ?? "").localeCompare(b.locationId ?? ""));

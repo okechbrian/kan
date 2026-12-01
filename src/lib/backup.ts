@@ -69,7 +69,7 @@ export function validateBackup(input: unknown): BackupData {
       if (shop && (table === "users" ? parent.business_id !== lookup("shops",shop)?.business_id || (parent.shop_id && parent.shop_id !== shop) : parent.shop_id !== shop)) throw new Error("Foreign backup reference");
     }
   }
-  for(const batch of data.batches)if(batch.ledger_tracked){validateBatchDates(batch.manufactured_date??null,batch.expiry_date??null,batch.created_at);if(!batch.receive_id||!Number.isSafeInteger(batch.unit_cost)||batch.unit_cost<0)throw new Error("Invalid tracked batch");}
+  for(const batch of data.batches)if(batch.ledger_tracked){if(batch.cost_estimated!==undefined&&typeof batch.cost_estimated!=="boolean")throw new Error("Invalid batch cost estimate");validateBatchDates(batch.manufactured_date??null,batch.expiry_date??null,batch.created_at);if(!batch.receive_id||!Number.isSafeInteger(batch.unit_cost)||batch.unit_cost<0)throw new Error("Invalid tracked batch");}
   for(const row of [...data.stock_movements,...data.sale_lines])if(row.batch_id){const batch=lookup("batches",row.batch_id);if(!batch?.ledger_tracked||batch.product_id!==row.product_id||(row.unit_cost??row.buying_price_snapshot)!==batch.unit_cost)throw new Error("Backup batch product or cost mismatch");}
   for(const batch of data.batches)if(batch.ledger_tracked){const receipts=data.stock_movements.filter((m:any)=>m.batch_id===batch.id&&m.type==="receive");if(receipts.length!==1||receipts[0].qty_delta<=0||receipts[0].ref_id!==batch.receive_id)throw new Error("Backup batch receipt mismatch");}
   const lines = new Map<string, any[]>(), tenders = new Map<string, any[]>();

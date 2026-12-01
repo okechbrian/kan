@@ -62,6 +62,7 @@ export interface Batch {
   quantity: number;
   expiry_date: string | null;
   created_at: string;
+  cost_estimated?: boolean;
   ledger_tracked?: boolean;
   batch_code?: string;
   receive_id?: string;
@@ -148,7 +149,7 @@ export interface StockMovement {
   id: string;
   shop_id: string;
   product_id: string;
-  type: "sale" | "receive" | "adjust" | "void";
+  type: "sale" | "receive" | "adjust" | "void" | "transfer_out" | "transfer_return";
   qty_delta: number;
   reason: string;
   user_id: string;
