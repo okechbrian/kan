@@ -151,7 +151,8 @@ export function downloadBackup(data: BackupData): void {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Keep the URL alive until the browser has consumed the download.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function uploadBackup(): Promise<BackupData> {

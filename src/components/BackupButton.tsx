@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { db } from "../lib/db";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { ownerContext } from "../lib/dashboard/access";
 import {
@@ -15,6 +15,8 @@ import {
 } from "../lib/backup";
 
 export function BackupButton({ canRestore = true, emptyOnly = false }: { canRestore?: boolean; emptyOnly?: boolean }) {
+  const [ready,setReady]=useState(false);
+  useEffect(()=>setReady(true),[]);
   const [status, setStatus] = useState<
     "idle" | "exporting" | "importing" | "error"
   >("idle");
@@ -67,7 +69,7 @@ export function BackupButton({ canRestore = true, emptyOnly = false }: { canRest
       {!emptyOnly && <button
         type="button"
         onClick={handleExport}
-        disabled={status === "exporting" || status === "importing"}
+        disabled={!ready || status === "exporting" || status === "importing"}
         className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-kan-navy px-4 py-2.5 text-sm font-bold text-kan-white disabled:opacity-50"
       >
         <Download className="h-4 w-4 text-kan-teal" />
@@ -77,7 +79,7 @@ export function BackupButton({ canRestore = true, emptyOnly = false }: { canRest
         <button
           type="button"
           onClick={handleImport}
-          disabled={status === "importing"}
+          disabled={!ready || status === "importing"}
           className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-kan-navy/20 bg-kan-white px-4 py-2.5 text-sm font-bold text-kan-navy disabled:opacity-50"
         >
           <Upload className="h-4 w-4" />
@@ -91,8 +93,8 @@ export function BackupButton({ canRestore = true, emptyOnly = false }: { canRest
         <p className="text-sm">This replaces this device’s local books. Download your current backup first. Keep this file private: it contains customer records and offline PIN verifiers. Changes after its export cannot be recovered from this file.</p>
         <p className="text-sm">After restore, unlock with the saved owner PIN. To sync a cloud branch, sign in to its owner workspace and reconnect the same branch. Pending work stays saved until accepted.</p>
         {preview.version < 3 ? <p className="text-sm">This older file rebuilds pending work from saved rows. Cloud conflicts may need owner review; keep the original backup.</p> : null}
-        <button type="button" className="btn-primary w-full" disabled={status === "importing"} onClick={confirmImport}>Restore these books</button>
-        <button type="button" className="btn-secondary w-full" disabled={status === "importing"} onClick={() => setPreview(null)}>Cancel restore</button>
+        <button type="button" className="btn-primary w-full" disabled={!ready || status === "importing"} onClick={confirmImport}>Restore these books</button>
+        <button type="button" className="btn-secondary w-full" disabled={!ready || status === "importing"} onClick={() => setPreview(null)}>Cancel restore</button>
       </section> : null}
       {!emptyOnly ? <Link href="/app/workspace" className="inline-flex min-h-[44px] items-center text-sm underline">Reconnect restored cloud branch</Link> : null}
       {error && <p role="alert" className="text-sm font-medium text-red-600">{error}</p>}

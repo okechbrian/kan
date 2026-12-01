@@ -194,6 +194,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   for (const m of mutations) {
     if (!m || !SYNC_TABLE_SET.has(m.table) || typeof m.id !== "string" || !m.id || ids.has(m.id) || typeof m.row_id !== "string" || !m.row_id || !["insert", "update", "void"].includes(m.op) || !m.payload || typeof m.payload !== "object" || Array.isArray(m.payload)) throw new SyncError("Invalid mutation");
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("xfer:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("transfer_")||String(m.payload.ref_id??"").startsWith("xfer:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("xfer:")) throw new SyncError("Transfers are posted by the owner transfer service",403);
+    if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("buy:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("purchase_")||String(m.payload.ref_id??"").startsWith("buy:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("buy:")) throw new SyncError("Purchases are posted by the owner purchasing service",403);
     ids.add(m.id);
     assertActor(m.table, m.payload, identity.actor);
   }

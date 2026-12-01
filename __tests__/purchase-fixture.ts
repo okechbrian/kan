@@ -1,0 +1,18 @@
+import {hashSecret} from "../src/lib/platform/tokens";
+import {mutateSupplier} from "../src/lib/platform/suppliers";
+export function fixture(){
+ let state:Record<string,Map<string,any>>=Object.fromEntries(['account','session','shop','supplier','supplierLedgerEntry','auditEvent','purchaseEvent','purchase','purchaseItem','product','warehouse','batch','stockMovement'].map(n=>[n,new Map()])),failWrite=false;
+ const put=(table:string,data:any)=>state[table].set(data.id,structuredClone(data));
+ put('account',{id:'account',business_id:'business',role:'owner',active:true});put('session',{id:'session',account_id:'account',token_hash:hashSecret('token'),expires_at:new Date('2099-12-31'),revoked_at:null});
+ put('supplier',{id:'supplier',shop_id:'a',name:'Wholesaler',ledger_managed:true,ledger_revision:0,balance:0});put('product',{id:'milk',shop_id:'a',name:'Milk',unit:'pc',active:true,buying_price:1000,selling_price:5000,stock_qty:0});put('warehouse',{id:'store',shop_id:'a',name:'Back store',active:true});
+ for(const id of ['a','b'])put('shop',{id,business_id:'business',active:true,name:id});put('shop',{id:'foreign',business_id:'other',active:true});
+ function matches(row:any,where:any):boolean{return Object.entries(where??{}).every(([key,value]:any)=>key==='OR'?value.some((v:any)=>matches(row,v)):value&&typeof value==='object'&&!(value instanceof Date)?value.in?value.in.includes(row[key]):'not' in value?row[key]!==value.not:'contains' in value?String(row[key]).toLowerCase().includes(value.contains.toLowerCase()):matches(row[key],value):row[key]===value);}
+ const db:any={};for(const table of Object.keys(state)){
+  const rows=(where:any)=>Array.from(state[table].values()).filter(r=>matches(r,where));
+  db[table]={findUnique:async({where}:any)=>structuredClone(rows(where)[0]??null),findFirst:async({where}:any)=>structuredClone(rows(where)[0]??null),findMany:async({where,take,cursor,skip}:any)=>{let found=rows(where);if(cursor)found=found.slice(found.findIndex(r=>r.id===cursor.id)+(skip??0));return structuredClone(take?found.slice(0,take):found);},count:async({where}:any)=>rows(where).length,aggregate:async({where}:any)=>({_sum:{amount:rows(where).reduce((n,r)=>n+(r.amount??0),0),qty_delta:rows(where).reduce((n,r)=>n+(r.qty_delta??0),0)}}),groupBy:async({where}:any)=>{const out=new Map<string,number>();for(const row of rows(where))out.set(row.supplier_id,(out.get(row.supplier_id)??0)+row.amount);return Array.from(out,([supplier_id,amount])=>({supplier_id,_sum:{amount}}));},createMany:async({data}:any)=>{for(const row of data)put(table,{created_at:new Date(),...row});return {count:data.length};},create:async({data}:any)=>{if(state[table].has(data.id))throw {code:'P2002'};put(table,{created_at:new Date(),...data});return structuredClone(state[table].get(data.id));},update:async({where,data}:any)=>{const old=state[table].get(where.id);const next={...old,...data};if(data.ledger_revision?.increment)next.ledger_revision=(old.ledger_revision??0)+data.ledger_revision.increment;put(table,next);if(table==='purchase'&&failWrite){failWrite=false;throw new Error('injected projection failure');}return structuredClone(next);}};
+ }
+ db.$transaction=async(work:any)=>{const before=structuredClone(state);try{return await work(db);}catch(error){state=before;throw error;}};
+ const ctx={accountId:'account',businessId:'business',role:'owner'};
+ const act=(action:string,id:string,extra:any={})=>mutateSupplier(db,ctx,'token',{id,action,shopId:'a',supplierId:'supplier',name:'Acme Traders',phone:'0700000000',amount:50000,reference:id,occurredOn:'2026-12-01',note:'Paper invoice',actor:{id:'owner',pin:'1234'},...extra});
+ return {db,ctx,act,put,rows:(table:string)=>Array.from(state[table].values()),fail:()=>{failWrite=true;}};
+}
