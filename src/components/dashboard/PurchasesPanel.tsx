@@ -1,215 +1,60 @@
 "use client";
 
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
+import Link from "next/link";
+import {useCallback,useEffect,useRef,useState} from "react";
+import {db} from "../../lib/db";
+import {getCurrentUser} from "../../lib/session";
+import {getDeviceToken} from "../../lib/sync";
+import {generateId} from "../../lib/uuid";
+import {ugx} from "../../lib/money";
+import {parseSupplierCommand,ugandaDate,type SupplierCommand} from "../../lib/commerce/supplier-ledger";
+import {Input} from "../ui";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { Truck } from "lucide-react";
-import { db, type PurchaseRecord, type SupplierRecord } from "../../lib/db";
-import { ugx } from "../../lib/money";
-import { validatePurchaseInput } from "../../lib/dashboard/tools";
-import { generateId } from "../../lib/uuid";
-import { DataTable, Input, StatCard } from "../ui";
-import { StatusBadge } from "../site/StatusBadge";
+type Supplier={id:string;shop_id:string;name:string;phone:string;balance:number;ledger_revision:number};
+type Entry={id:string;kind:string;amount:number;reference:string;note:string;occurred_on:string;created_at:string;user_id:string;reversal_of:string|null;reversed:boolean};
+type Data={businessId:string;shops:{id:string;name:string}[];suppliers:Supplier[];moreSuppliers:boolean;selected:Supplier|null;entries:Entry[];next:string|null;totals:{payable:number}|null;legacyCount:number};
+const errors:Record<string,string>={payment_exceeds_supplier_balance:'That would make the supplier balance negative. Reduce the payment, or reverse recorded payments before removing the bill.',supplier_reference_exists:'That reference is already recorded. Check the supplier history.',supplier_name_exists:'A supplier with that name already exists in this branch.',supplier_changed_refresh:'This supplier changed on another device. Refresh and try again.',supplier_entry_already_reversed:'This entry has already been reversed. Refresh the history.',owner_session_required:'Sign in to the owner account and refresh supplier books.',invalid_pin:'The owner PIN was not accepted.',pin_required:'Enter the current owner PIN.',pin_locked:'Too many PIN attempts. Wait 30 seconds before trying again.'};
+export function PurchasesPanel(){
+ const [data,setData]=useState<Data|null>(null),[shop,setShop]=useState(''),[selected,setSelected]=useState(''),[search,setSearch]=useState(''),[name,setName]=useState(''),[phone,setPhone]=useState(''),[editName,setEditName]=useState(''),[editPhone,setEditPhone]=useState(''),[amount,setAmount]=useState(''),[reference,setReference]=useState(''),[note,setNote]=useState(''),[day,setDay]=useState(ugandaDate()),[kind,setKind]=useState<'bill'|'payment'>('bill'),[pin,setPin]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[pending,setPending]=useState<SupplierCommand|null>(null),[localLegacy,setLocalLegacy]=useState(0);
+ const identity=useRef<{businessId:string;actorId:string}|null>(null),revision=useRef(0),lock=useRef(false),storageKey=useRef(''),latest=useRef({shop,selected,search});latest.current={shop,selected,search};
 
-export function PurchasesPanel() {
-  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
-  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
-  const [shopId, setShopId] = useState("default-shop");
-  const [supplierName, setSupplierName] = useState("");
-  const [supplierPhone, setSupplierPhone] = useState("");
-  const [itemName, setItemName] = useState("");
-  const [qty, setQty] = useState("1");
-  const [unitCost, setUnitCost] = useState("");
-  const [paid, setPaid] = useState("0");
-  const [feedback, setFeedback] = useState("");
+ async function request(path:string,body?:unknown){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),40000);try{const response=await fetch(path,{method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,headers:body?{'Content-Type':'application/json'}:undefined,cache:'no-store',signal:controller.signal});let result;try{result=await response.json();}catch{throw new Error('Could not read the response. Retry this same request.');}if(!response.ok){const code=typeof result.error==='string'?result.error:'Supplier request failed';throw Object.assign(new Error(errors[code]??code.replaceAll('_',' ')),{status:response.status});}return result;}catch(error){if(controller.signal.aborted)throw new Error('Supplier request timed out. Refresh books or retry the same saved request.');throw error;}finally{clearTimeout(timer);}}
 
-  async function load() {
-    const [shops, pRows, sRows] = await Promise.all([
-      ownerRows(db.shops),
-      ownerRows(db.purchases),
-      ownerRows(db.suppliers),
-    ]);
-    setShopId(shops[0]?.id ?? "default-shop");
-    setPurchases(pRows.sort((a, b) => b.created_at.localeCompare(a.created_at)));
-    setSuppliers(sRows);
-  }
+ const load=useCallback(async(branch?:string,supplier?:string,q?:string,cursor?:string)=>{
+  const current=++revision.current;try{
+   const user=await getCurrentUser(),local=user?await db.shops.get(user.shopId):null;
+   if(!user||user.role!=='owner'||!local||!getDeviceToken())throw new Error('Connect this till and unlock with the owner PIN first.');
+   const values=latest.current,target=branch??values.shop??user.shopId,chosen=supplier??values.selected,query=q??values.search;
+   const result:Data=await request('/api/platform/suppliers?'+new URLSearchParams({shop:target||user.shopId,supplier:chosen,q:query,...(cursor?{cursor}:{})}));
+   if(result.businessId!==local.business_id)throw new Error('Sign in to the owner account for this till’s business.');if(current!==revision.current)return;
+   identity.current={businessId:local.business_id,actorId:user.userId};storageKey.current='kan_supplier_command_'+local.business_id;
+   let saved:SupplierCommand|null=null;try{const raw=sessionStorage.getItem(storageKey.current);if(raw)saved=parseSupplierCommand(JSON.parse(raw));}catch{sessionStorage.removeItem(storageKey.current);}
+   setPending(saved);if(!values.shop)setShop(target||user.shopId);
+   setData(old=>cursor&&old?{...result,entries:[...old.entries,...result.entries.filter(row=>!old.entries.some(previous=>previous.id===row.id))]}:result);
+   setLocalLegacy((await db.suppliers.where('shop_id').equals(user.shopId).count())+(await db.purchases.where('shop_id').equals(user.shopId).count()));
+   if(result.selected){setEditName(result.selected.name);setEditPhone(result.selected.phone);}return true;
+  }catch(error){if(current===revision.current){setData(null);identity.current=null;setMessage(error instanceof Error?error.message:'Could not load supplier books');}return false;}finally{if(current===revision.current)setLoading(false);}
+ },[]);
+ const invalidate=useCallback(()=>{revision.current++;},[]);
+ useEffect(()=>{void load();const clear=()=>{revision.current++;identity.current=null;setData(null);setPin('');setMessage('Owner access changed. Unlock and refresh supplier books.');};const refresh=()=>{if(document.visibilityState==='visible'){setData(null);setPin('');void load();}};window.addEventListener('kan-session',clear);window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);return()=>{invalidate();window.removeEventListener('kan-session',clear);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh);};},[load,invalidate]);
+ async function send(command:SupplierCommand){if(lock.current)return;lock.current=true;setBusy(true);setMessage('');let attempted=false;try{
+  if(!navigator.onLine)throw new Error('Internet is required for supplier books. Offline till sales still work.');
+  const user=await getCurrentUser();if(!user||user.role!=='owner'||user.userId!==identity.current?.actorId)throw new Error('Unlock as owner and refresh first.');if(!/^\d{4,6}$/.test(pin))throw new Error('Enter the current owner PIN.');
+  sessionStorage.setItem(storageKey.current,JSON.stringify(command));setPending(command);
+  attempted=true;const result=await request('/api/platform/suppliers',{...command,actor:{id:user.userId,pin}});sessionStorage.removeItem(storageKey.current);setPending(null);setName('');setPhone('');setAmount('');setReference('');setNote('');setSelected(result.supplierId);setShop(command.shopId);const receipt=`Supplier ${command.action} recorded${result.replayed?' (same request recovered)':''}.`;setMessage(receipt);const refreshed=await load(command.shopId,result.supplierId,'');if(!refreshed)setMessage(receipt+' The cloud refresh failed. Do not record it again; refresh supplier books to read the committed entry.');setSearch('');
+ }catch(error){const status=(error as {status?:number}).status;if(status&&status>=400&&status<500){sessionStorage.removeItem(storageKey.current);setPending(null);}setMessage((error instanceof Error?error.message:'Request interrupted')+(attempted&&!(status&&status<500)?'. If the response was lost, retry the saved request below.':''));}finally{lock.current=false;setBusy(false);}}
+ function submit(action:SupplierCommand['action'],entryId?:string){try{if(pending)throw new Error('Recover the saved request before starting another.');if((action==='bill'||action==='payment')&&!/^\d+$/.test(amount))throw new Error('Enter a positive whole amount in UGX.');const command=parseSupplierCommand({id:generateId(),shopId:shop,action,supplierId:selected,name:action==='edit'?editName:name,phone:action==='edit'?editPhone:phone,revision:data?.selected?.ledger_revision,amount:Number(amount),reference,note,occurredOn:day,entryId});void send(command);}catch(error){setMessage(error instanceof Error?error.message:'Check the supplier entry');}}
+ const disabled=busy||!!pending;
+ return <div className="space-y-6 text-navy"><header><h1 className="text-3xl font-bold">Supplier ledger</h1><p className="mt-2 text-sm">Keep supplier bills, payments and corrections with an auditable balance. Goods receipt is a separate step.</p></header><p className="text-sm">These are online cloud books, separate from the till JSON backup. Record only payments made outside the till. An entry does not send money, receive stock, record an expense or change till cash. Offline till sales still work.</p><div className="flex flex-wrap gap-3"><button className="btn-secondary" disabled={busy} onClick={()=>void load()}>Refresh supplier books</button><Link className="btn-secondary" href="/app/workspace">Owner workspace</Link><Link className="btn-secondary" href="/pin">Unlock till</Link></div><p role="status" className="break-words text-sm font-semibold">{message}</p>{loading?<p>Checking owner access…</p>:data?<>
+ <div className="grid gap-4 sm:grid-cols-2"><div className="block text-sm font-bold"><label htmlFor="supplier-branch">Supplier branch</label><select id="supplier-branch" className="input mt-2 min-h-[44px] w-full min-w-0" value={shop} disabled={disabled} onChange={e=>{setMessage('');setShop(e.target.value);setSelected('');setSearch('');setData(null);void load(e.target.value,'','');}}>{data.shops.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select></div><p className="self-end text-lg font-bold" data-testid="supplier-total">Branch payable {data.totals?ugx(data.totals.payable):'unavailable'}</p></div>
+ {data.legacyCount||localLegacy?<p className="text-sm font-semibold text-amber-800">Older supplier/purchase records need owner review. Their balances are excluded from this ledger and have not been converted or deleted. Keep a backup before reconciling paper bills.</p>:null}
+ <section className="space-y-3"><h2 className="text-xl font-bold">Owner confirmation</h2><Input label="Current owner PIN" type="password" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={e=>setPin(e.target.value)} disabled={busy}/></section>
+ <section className="space-y-3 border-y border-navy/15 py-4"><h2 className="text-xl font-bold">Add a supplier</h2><div className="grid gap-3 sm:grid-cols-2"><Input label="Supplier name" maxLength={120} value={name} onChange={e=>setName(e.target.value)} disabled={disabled}/><Input label="Supplier phone (optional)" maxLength={40} value={phone} onChange={e=>setPhone(e.target.value)} disabled={disabled}/></div><button className="btn-primary" disabled={disabled} onClick={()=>submit('create')}>Add supplier</button></section>
+ <section className="space-y-3"><h2 className="text-xl font-bold">Supplier accounts</h2><div className="flex flex-wrap items-end gap-3"><div className="min-w-0 flex-1"><Input label="Find supplier" value={search} onChange={e=>setSearch(e.target.value)} disabled={busy}/></div><button className="btn-secondary" disabled={busy} onClick={()=>void load(shop,selected,search)}>Find suppliers</button></div>{data.moreSuppliers?<p className="text-sm">Showing 200 suppliers. Narrow the search to find another account.</p>:null}{!data.suppliers.length?<p className="text-sm">No suppliers found. Add the wholesaler above to start their ledger.</p>:<div className="divide-y divide-navy/15">{data.suppliers.map(row=><button key={row.id} className="flex min-h-[56px] w-full min-w-0 flex-wrap justify-between gap-3 py-3 text-left" disabled={disabled} onClick={()=>{setMessage('');setSelected(row.id);void load(shop,row.id,search);}}><span className="min-w-0 break-words font-bold">{row.name}<span className="block text-sm font-normal">{row.phone||'No phone saved'}</span></span><span className="font-bold tabular-nums">{ugx(row.balance)}</span></button>)}</div>}</section>
+ {pending?<section className="space-y-3 border-y border-amber-700 py-4" aria-label="Recover supplier request"><h2 className="text-xl font-bold">Recover the saved request</h2><p className="break-words text-sm">{pending.action} · {pending.reference||pending.name||pending.entryId} · {pending.amount?ugx(pending.amount):'Contact or correction'} · Reference {pending.id}</p><p className="text-sm">Its response may have been lost. This retries the same ID without a second posting. Enter your owner PIN below.</p><button className="btn-primary" disabled={busy} onClick={()=>void send(pending)}>Retry saved supplier request</button></section>:null}
 
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function handleRecord(event: FormEvent) {
-    event.preventDefault();
-    await ownerContext(shopId);
-    setFeedback("");
-    const qtyVal = Number(qty);
-    const costVal = Number(unitCost);
-    const paidVal = Number(paid || "0");
-    const check = validatePurchaseInput({
-      supplierName,
-      items: [{ name: itemName, qty: qtyVal, unit_cost: costVal }],
-      paid: paidVal,
-    });
-    if (!check.ok) {
-      setFeedback(check.error);
-      return;
-    }
-
-    const now = new Date().toISOString();
-    let supplier = suppliers.find(
-      (s) => s.name.toLowerCase() === supplierName.trim().toLowerCase(),
-    );
-    const owed = check.total - paidVal;
-    if (!supplier) {
-      supplier = {
-        id: generateId(),
-        shop_id: shopId,
-        name: supplierName.trim(),
-        phone: supplierPhone.trim(),
-        email: "",
-        balance: owed,
-        created_at: now,
-      };
-      await db.suppliers.add(supplier);
-    } else if (owed !== 0) {
-      await db.suppliers.update(supplier.id, { balance: supplier.balance + owed });
-    }
-
-    await db.purchases.add({
-      id: generateId(),
-      shop_id: shopId,
-      supplier_id: supplier.id,
-      supplier_name: supplier.name,
-      items: [
-        {
-          name: itemName.trim(),
-          qty: qtyVal,
-          unit_cost: costVal,
-          line_total: check.total,
-        },
-      ],
-      total: check.total,
-      paid: paidVal,
-      status: "received",
-      note: "",
-      created_at: now,
-    });
-
-    setSupplierName("");
-    setSupplierPhone("");
-    setItemName("");
-    setQty("1");
-    setUnitCost("");
-    setPaid("0");
-    setFeedback("Purchase recorded and supplier balance updated.");
-    await load();
-  }
-
-  const totalPayables = suppliers.reduce((sum, s) => sum + Math.max(0, s.balance), 0);
-
-  return (
-    <div className="space-y-6">
-      <header>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold tracking-tight text-navy">
-            Purchases & suppliers
-          </h1>
-          <StatusBadge state="now" />
-        </div>
-        <p className="mt-1 text-sm text-navy/65">
-          Record supplier orders, inbound stock costs and supplier payables in integer UGX.
-        </p>
-      </header>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <StatCard label="Purchase orders" value={String(purchases.length)} />
-        <StatCard
-          label="Supplier payables"
-          value={ugx(totalPayables)}
-          deltaTone={totalPayables > 0 ? "guava" : "teal"}
-        />
-      </div>
-
-      <form onSubmit={handleRecord} className="card space-y-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-navy">
-          <Truck className="h-4 w-4" aria-hidden="true" />
-          Record supplier purchase
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Input
-            label="Supplier name"
-            required
-            value={supplierName}
-            onChange={(e) => setSupplierName(e.target.value)}
-            placeholder="e.g. Kisenyi Wholesale"
-          />
-          <Input
-            label="Supplier phone (optional)"
-            value={supplierPhone}
-            onChange={(e) => setSupplierPhone(e.target.value)}
-            placeholder="0791149592"
-          />
-          <Input
-            label="Item purchased"
-            required
-            value={itemName}
-            onChange={(e) => setItemName(e.target.value)}
-            placeholder="e.g. Sugar 50kg bag"
-          />
-          <Input
-            label="Quantity"
-            type="number"
-            min={1}
-            required
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
-          <Input
-            label="Unit cost (UGX)"
-            type="number"
-            min={0}
-            required
-            value={unitCost}
-            onChange={(e) => setUnitCost(e.target.value)}
-            placeholder="185000"
-          />
-          <Input
-            label="Amount paid now (UGX)"
-            type="number"
-            min={0}
-            value={paid}
-            onChange={(e) => setPaid(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-primary text-sm">
-            Save purchase
-          </button>
-          {feedback ? <p className="text-xs font-bold text-navy">{feedback}</p> : null}
-        </div>
-      </form>
-
-      <DataTable
-        rows={purchases}
-        rowKey={(p) => p.id}
-        emptyMessage="No supplier purchases recorded yet."
-        columns={[
-          { key: "supplier", header: "Supplier", render: (p) => <span className="font-bold">{p.supplier_name}</span> },
-          {
-            key: "items",
-            header: "Items",
-            render: (p) => p.items.map((i) => `${i.name} × ${i.qty}`).join(", "),
-          },
-          { key: "total", header: "Total", align: "right", numeric: true, render: (p) => ugx(p.total) },
-          {
-            key: "balance",
-            header: "Owed",
-            align: "right",
-            numeric: true,
-            render: (p) => ugx(p.total - p.paid),
-          },
-        ]}
-      />
-    </div>
-  );
+ {data.selected?<section className="space-y-5 border-t border-navy/15 pt-4" aria-label="Selected supplier account"><h2 className="break-words text-xl font-bold">{data.selected.name}</h2><p className="text-lg font-bold" data-testid="supplier-balance">Outstanding {ugx(data.selected.balance)}</p><details><summary className="min-h-[44px] cursor-pointer font-bold">Edit supplier contact</summary><div className="space-y-3 py-3"><Input label="Updated supplier name" maxLength={120} value={editName} onChange={e=>setEditName(e.target.value)} disabled={disabled}/><Input label="Updated supplier phone" maxLength={40} value={editPhone} onChange={e=>setEditPhone(e.target.value)} disabled={disabled}/><button className="btn-secondary" disabled={disabled} onClick={()=>submit('edit')}>Save supplier contact</button></div></details>
+ <h3 className="text-lg font-bold">Record a bill or payment</h3><p className="text-sm">Use the actual paper bill amount or payment reference. Entries do not create a purchase order or receive goods. Payments cannot exceed the recorded balance; supplier advances are not supported here.</p><div className="grid gap-3 sm:grid-cols-2"><div className="block text-sm font-bold"><label htmlFor="supplier-entry-type">Entry type</label><select id="supplier-entry-type" className="input mt-2 min-h-[44px] w-full" value={kind} disabled={disabled} onChange={e=>setKind(e.target.value as typeof kind)}><option value="bill">Supplier bill</option><option value="payment">External supplier payment</option></select></div><Input label="Amount (UGX)" inputMode="numeric" value={amount} onChange={e=>setAmount(e.target.value)} disabled={disabled}/><Input label="Bill / payment reference" maxLength={120} value={reference} onChange={e=>setReference(e.target.value)} disabled={disabled}/><Input label="Entry date" type="date" max={ugandaDate()} value={day} onChange={e=>setDay(e.target.value)} disabled={disabled}/></div><Input label="Entry note / reversal reason" maxLength={300} value={note} onChange={e=>setNote(e.target.value)} disabled={disabled}/><button className="btn-primary" disabled={disabled} onClick={()=>submit(kind)}>Record supplier entry</button>
+ <h3 className="text-lg font-bold">Posting history</h3><p className="text-sm">Newest postings first. A correction adds an exact opposite entry; it never edits or deletes the original. Reverse payments before reversing a paid bill if needed. This is recorded history, not proof of bank or MoMo settlement.</p>{!data.entries.length?<p className="text-sm">No bills or payments yet. Record the first supplier bill above.</p>:data.entries.map(row=><article key={row.id} className="space-y-2 border-t border-navy/15 py-4" data-testid="supplier-entry"><h4 className="break-words font-bold">{row.kind} · {row.reference}</h4><p className="font-bold tabular-nums">{row.amount<0?'−':'+'}{ugx(Math.abs(row.amount))}</p><p className="break-words text-sm">Entry date {row.occurred_on} · Posted {new Date(row.created_at).toLocaleString('en-UG',{timeZone:'Africa/Kampala'})}</p><p className="break-words text-sm">{row.note||'No note'} · Reference {row.id}</p>{row.reversed?<p className="text-sm font-semibold">Reversed by a later posting</p>:row.kind!=='reversal'?<button className="btn-secondary" disabled={disabled} onClick={()=>submit('reverse',row.id)}>Reverse {row.reference}</button>:null}</article>)}{data.next?<button className="btn-secondary" disabled={busy} onClick={()=>void load(shop,selected,search,data.next!)}>Load older supplier entries</button>:null}</section>:<p className="text-sm">Choose a supplier to record bills and read payment history.</p>}
+ </>:<p className="text-sm">Sign in to the correct owner account, connect this till and unlock as owner, then refresh supplier books. No entry is posted while this page is unavailable.</p>}</div>;
 }

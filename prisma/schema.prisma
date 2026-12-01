@@ -130,6 +130,7 @@ model Shop {
   report_schedules ReportSchedule[]
   expenses         Expense[]
   suppliers        Supplier[]
+  supplier_entries SupplierLedgerEntry[]
   purchases        Purchase[]
   bookings         Booking[]
   production_runs  ProductionRun[]
@@ -585,6 +586,9 @@ model Expense {
 }
 
 model Supplier {
+  ledger_managed Boolean @default(false)
+  normalized_name String?
+  ledger_revision Int @default(0)
   id         String   @id
   shop_id    String
   name       String
@@ -595,6 +599,9 @@ model Supplier {
 
   shop      Shop       @relation(fields: [shop_id], references: [id], onDelete: Cascade)
   purchases Purchase[]
+  ledger_entries SupplierLedgerEntry[]
+
+  @@unique([shop_id, normalized_name])
 
   @@index([shop_id])
 }
@@ -676,4 +683,26 @@ model PublicLead {
   created_at    DateTime @default(now())
 
   @@index([kind, created_at])
+}
+
+model SupplierLedgerEntry {
+  id String @id
+  business_id String
+  shop_id String
+  supplier_id String
+  kind String
+  amount Int
+  reference String
+  note String @default("")
+  occurred_on String
+  user_id String
+  account_id String
+  reversal_of String? @unique
+  original SupplierLedgerEntry? @relation("SupplierReversal", fields: [reversal_of], references: [id], onDelete: Restrict)
+  reversal SupplierLedgerEntry? @relation("SupplierReversal")
+  created_at DateTime @default(now())
+  supplier Supplier @relation(fields: [supplier_id], references: [id], onDelete: Restrict)
+  shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+  @@unique([supplier_id, kind, reference])
+  @@index([shop_id, supplier_id, created_at, id])
 }
