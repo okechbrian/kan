@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { db, type Shop } from "../../lib/db";
 import { getCurrentUser } from "../../lib/session";
+import { validDocumentLogo,documentNote } from "../../lib/commerce/customer-document";
 import { generateId } from "../../lib/uuid";
 
 export default function SettingsPage() {
@@ -11,6 +12,8 @@ export default function SettingsPage() {
   const [shop, setShop] = useState<Shop | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [documentLogo,setDocumentLogo]=useState("");
+  const [note,setNote]=useState("");
   const [name, setName] = useState("");
   const [momoNumber, setMomoNumber] = useState("");
   const [reorderLevel, setReorderLevel] = useState(5);
@@ -29,6 +32,8 @@ export default function SettingsPage() {
         setShop(s);
         setName(s.name);
         setMomoNumber(s.momo_number);
+        setDocumentLogo(s.document_logo??"");
+        setNote(s.document_note??"");
       }
       setLoading(false);
     }
@@ -38,12 +43,15 @@ export default function SettingsPage() {
   const handleSave = async () => {
     if (!shop || saving) return;
     if (!name.trim()) return;
+    if (!validDocumentLogo(documentLogo)||!documentNote(note)){setToast("Check the document logo and note.");return;}
 
     setSaving(true);
     try {
       await db.shops.where("id").equals(shop.id).modify((s) => {
         s.name = name.trim();
         s.momo_number = momoNumber.trim();
+        s.document_logo=documentLogo;
+        s.document_note=note.trim();
       });
       setToast("Saved");
       setTimeout(() => setToast(""), 2000);
@@ -142,6 +150,24 @@ export default function SettingsPage() {
           </p>
         </div>
 
+        <section className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
+          <h2 className="font-bold">Receipts and invoices</h2>
+          <label className="block">Shop logo (PNG, JPEG or WebP, up to 70 KB)
+            <input className="input block min-h-11 w-full" type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{
+              const file=event.target.files?.[0];
+              if(!file)return;
+              if(file.size>70000 || !["image/png","image/jpeg","image/webp"].includes(file.type)){setToast("Choose a PNG, JPEG or WebP logo up to 70 KB.");return;}
+              const reader=new FileReader();
+              reader.onload=()=>{if(validDocumentLogo(reader.result))setDocumentLogo(reader.result);else setToast("Could not read this logo.");};
+              reader.onerror=()=>setToast("Could not read this logo.");
+              reader.readAsDataURL(file);
+            }}/>
+          </label>
+          {documentLogo && <button type="button" className="btn-secondary" onClick={()=>setDocumentLogo("")}>Remove custom logo</button>}
+          <label className="block">Document footer note
+            <textarea className="input block w-full" rows={3} maxLength={240} value={note} onChange={event=>setNote(event.target.value)}/>
+          </label>
+        </section>
         <div className="rounded-lg border border-gray-200 bg-white p-4">
           <p className="text-sm text-gray-500">Shop code</p>
           <p className="text-lg font-bold font-mono mt-1">{shop.shop_code}</p>

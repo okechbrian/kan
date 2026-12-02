@@ -1,7 +1,12 @@
 "use client";
 
-import { Printer, X } from "lucide-react";
+import { X } from "lucide-react";
 import { KanLogo } from "./brand/KanLogo";
+import { DocumentActions } from "./DocumentActions";
+import { useEffect, useState } from "react";
+import { db } from "../lib/db";
+import { getCurrentUser } from "../lib/session";
+import { validDocumentLogo } from "../lib/commerce/customer-document";
 import { ugx } from "../lib/money";
 
 export interface ReceiptLine {
@@ -43,9 +48,25 @@ export function ReceiptModal({
   receipt: ReceiptData;
   onClose: () => void;
 }) {
+  const [ready,setReady]=useState(false);
+  const [details,setDetails]=useState<{logo?:string;note?:string;customer?:string}>({});
+  useEffect(()=>{
+    let active=true;
+    async function read(){
+      setReady(false);
+      setDetails({});
+      const session=await getCurrentUser();
+      const sale=await db.sales.get(receipt.saleId);
+      if(!session || !sale || sale.shop_id!==session.shopId || session.role==="attendant" && sale.user_id!==session.userId)return;
+      const [shop,customer]=await Promise.all([db.shops.get(session.shopId),sale.customer_id?db.customers.get(sale.customer_id):undefined]);
+      if(active)setDetails({logo:validDocumentLogo(shop?.document_logo)?shop.document_logo:undefined,note:shop?.document_note,customer:customer?.shop_id===session.shopId?customer.name:undefined});
+    }
+    void read().catch(()=>{}).finally(()=>{if(active)setReady(true);});
+    return ()=>{active=false;};
+  },[receipt.saleId]);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-kan-navy/60 p-4 backdrop-blur-[1px] print:static print:bg-white print:p-0">
-      <div className="w-full max-w-[340px] rounded-2xl bg-white p-5 text-black shadow-2xl print:max-w-[80mm] print:rounded-none print:p-2 print:shadow-none">
+      <div className="max-h-[90dvh] w-full max-w-[340px] overflow-y-auto rounded-2xl bg-white p-5 text-black shadow-2xl print:max-w-[80mm] print:rounded-none print:p-2 print:shadow-none">
         <div className="mb-3 flex items-center justify-between print:hidden">
           <span className="text-xs font-bold uppercase tracking-wide text-kan-navy/60">
             Receipt preview (80mm)
@@ -61,15 +82,17 @@ export function ReceiptModal({
         </div>
 
         <div className="border-y border-dashed border-black/40 py-3 text-center">
-          <KanLogo
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {details.logo ? <img className="mx-auto mb-2 max-h-16 max-w-full object-contain" src={details.logo} alt="Shop logo"/> : <KanLogo
             variant="black"
             className="mx-auto mb-1.5 h-6 w-auto min-w-[80px]"
-          />
+          />}
           <p className="text-sm font-bold">{receipt.shopName || "Kan Shop"}</p>
           <p className="text-[11px] text-black/70">
             {receipt.createdAt.slice(0, 16).replace("T", " ")} · #
             {receipt.saleId.slice(0, 8).toUpperCase()}
           </p>
+          {details.customer && <p className="break-words text-xs">Customer: {details.customer}</p>}
           {receipt.status === "voided" && (
             <p className="mt-1 text-xs font-bold uppercase">*** VOIDED ***</p>
           )}
@@ -108,26 +131,11 @@ export function ReceiptModal({
           )}
         </div>
 
-        <p className="mt-4 text-center text-[11px] text-black/70">
-          Thank you for shopping with us · Powered by Kan (Pwata Inc)
-        </p>
-
-        <div className="mt-4 flex gap-2 print:hidden">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-kan-navy py-2.5 text-sm font-bold text-kan-white"
-          >
-            <Printer className="h-4 w-4 text-kan-teal" />
-            Print receipt
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] rounded-xl border border-kan-navy/20 px-4 py-2.5 text-sm font-semibold text-kan-navy"
-          >
-            Done
-          </button>
+        {details.note && <p className="mt-3 whitespace-pre-wrap break-words text-center text-xs">{details.note}</p>}
+        <p className="mt-3 text-center text-xs">Powered by Kan (Pwata Inc)</p>
+        <div className="mt-4">
+          {ready && <DocumentActions key={receipt.saleId} document={{kind:"receipt",id:receipt.saleId,shop:receipt.shopName,date:receipt.createdAt,
+            lines:receipt.lines,tenders:receipt.tenders,total:receipt.total,status:receipt.status,...details}}/>}
         </div>
       </div>
     </div>

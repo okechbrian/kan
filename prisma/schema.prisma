@@ -106,6 +106,8 @@ model Shop {
   name        String
   shop_code   String   @unique
   momo_number String   @default("")
+  document_logo String @default("")
+  document_note String @default("")
   currency    String   @default("UGX")
   active      Boolean  @default(true)
   server_updated_at DateTime @default(now())

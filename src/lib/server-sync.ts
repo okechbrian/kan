@@ -1,3 +1,4 @@
+import {validDocumentLogo,documentNote} from "./commerce/customer-document";
 import {rememberCataloguePrice,validatePricingLine} from "./server-pricing";
 import {warehouseName} from "./commerce/warehouse-name";
 import {validateBatchSync,BatchLedgerError} from "./server-batches";
@@ -274,7 +275,8 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
       }
       if (table === "shops") {
         if (!existing) throw new SyncError("Create shops through pairing", 403);
-        await delegate.update({ where: { id: m.row_id }, data: { name: data.name, momo_number: data.momo_number } });
+        if (data.document_logo!==undefined && !validDocumentLogo(data.document_logo) || data.document_note!==undefined && !documentNote(data.document_note)) throw new SyncError("Invalid document branding");
+        await delegate.update({ where: { id: m.row_id }, data: { name: data.name, momo_number: data.momo_number, document_logo:data.document_logo, document_note:data.document_note } });
       } else if (table === "users") {
         // Lifecycle changes use the version-checked owner API, never stale snapshots.
         if (!existing || ["name", "role", "pin_hash", "active", "shop_id", "business_id"].some((key) => row[key] !== existing[key])) throw new SyncError("Manage staff online from Users & PINs", 403);

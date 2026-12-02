@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { db, type Sale, type Tender } from "../../lib/db";
 import { ugx } from "../../lib/money";
+import { ReceiptModal,type ReceiptData } from "../ReceiptModal";
 import { SaleReturnForm } from "./SaleReturnForm";
 import { voidSale } from "../../lib/sale";
 import { DataTable, Modal } from "../ui";
@@ -18,6 +19,7 @@ type EnrichedSale = Sale & { methods: string; customerName: string; pricingNotes
 export function OrdersPanel() {
   const [rows, setRows] = useState<EnrichedSale[]>([]);
   const [filter, setFilter] = useState<"all" | "completed" | "credit" | "voided">("all");
+  const [receipt,setReceipt]=useState<ReceiptData|null>(null);
   const [returnTarget, setReturnTarget] = useState<EnrichedSale | null>(null);
   const [voidTarget, setVoidTarget] = useState<EnrichedSale | null>(null);
   const [reason, setReason] = useState("");
@@ -52,6 +54,20 @@ export function OrdersPanel() {
   useEffect(() => {
     void load();
   }, []);
+
+  async function openReceipt(sale:EnrichedSale) {
+    try {
+      await ownerContext(sale.shop_id);
+      const [shop,lines,tenders,products]=await Promise.all([
+        db.shops.get(sale.shop_id),db.sale_lines.where("sale_id").equals(sale.id).toArray(),
+        db.tenders.where("sale_id").equals(sale.id).toArray(),db.products.where("shop_id").equals(sale.shop_id).toArray(),
+      ]);
+      const names=new Map(products.map(p=>[p.id,p.name]));
+      setReceipt({saleId:sale.id,shopName:shop?.name??"Shop",createdAt:sale.created_at,
+        lines:lines.map(line=>({name:names.get(line.product_id)??"Item",qty:line.qty,unitPrice:line.unit_price})),
+        tenders:tenders.map(t=>({method:t.method,amount:t.amount})),total:sale.total,status:sale.status});
+    } catch(error) {setFeedback(error instanceof Error?error.message:"Could not open receipt");}
+  }
 
   async function confirmVoid() {
     if (!voidTarget) return;
@@ -131,6 +147,7 @@ export function OrdersPanel() {
         <p className="rounded-xl bg-teal-soft p-3 text-xs font-bold text-navy">{feedback}</p>
       ) : null}
 
+      {receipt && <ReceiptModal receipt={receipt} onClose={()=>setReceipt(null)}/>}
       {returnTarget && <SaleReturnForm key={returnTarget.id} saleId={returnTarget.id} shopId={returnTarget.shop_id} onPosted={load} />}
       <DataTable
         rows={filtered}
@@ -167,6 +184,7 @@ export function OrdersPanel() {
             render: (row) =>
               row.status === "completed" ? (
                 <>
+                <button type="button" className="btn-secondary text-xs" onClick={()=>void openReceipt(row)}>Receipt</button>
                 <button type="button" className="btn-secondary text-xs" onClick={()=>setReturnTarget(row)}>Return / refund</button>
                 <button
                   type="button"

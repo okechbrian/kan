@@ -14,6 +14,8 @@ export interface Shop {
   name: string;
   shop_code: string;
   momo_number: string;
+  document_logo?: string;
+  document_note?: string;
   currency: string;
   active: boolean;
   server_updated_at: string;

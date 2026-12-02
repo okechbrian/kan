@@ -46,7 +46,8 @@ describe("Phase 6 — Offline till Kan brand reskin", () => {
   it("renders black KanLogo on thermal receipt modal and wires it into sell & sales", () => {
     const receiptSrc = read("src/components/ReceiptModal.tsx");
     expect(receiptSrc).toContain('variant="black"');
-    expect(receiptSrc).toContain("window.print()");
+    expect(receiptSrc).toContain("DocumentActions");
+    expect(read("src/components/DocumentActions.tsx")).toContain("child.contentWindow.print()");
     expect(receiptSrc).toContain("Pwata Inc");
 
     expect(read("src/app/sell/page.tsx")).toContain("ReceiptModal");

@@ -1,3 +1,4 @@
+import { validDocumentLogo, documentNote } from "./commerce/customer-document";
 import { returnLineId } from "./commerce/sale-returns";
 import {parsePromotion,parsePricing} from "./commerce/pricing";
 import Dexie from "dexie";
@@ -51,7 +52,10 @@ export function validateBackup(input: unknown): BackupData {
   }
   const ids = (name: string) => new Set(data[name].map((row: any) => row.id));
   const shops = ids("shops"), businesses = ids("businesses"), sales = ids("sales"), products = ids("products");
-  for (const row of data.shops) if (!businesses.has(row.business_id)) throw new Error("Unknown backup business");
+  for (const row of data.shops) {
+    if (!businesses.has(row.business_id)) throw new Error("Unknown backup business");
+    if (row.document_logo!==undefined && !validDocumentLogo(row.document_logo) || row.document_note!==undefined && !documentNote(row.document_note)) throw new Error("Invalid backup document branding");
+  }
   for (const name of BACKUP_TABLES) for (const row of data[name]) {
     if (row.shop_id && !shops.has(row.shop_id)) throw new Error("Unknown backup shop");
     if (["sale_lines", "tenders"].includes(name) && !sales.has(row.sale_id)) throw new Error("Unknown backup sale");

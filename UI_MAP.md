@@ -487,3 +487,7 @@ Sell defaults to the downloaded eligible promotional price, otherwise list price
 ## Customer returns
 
 Transactions & orders opens the return form on a synced sale. Choose original line quantities, confirm physical receipt and allocate the returned value across eligible original tenders. Enter current owner PIN and a reason. MoMo requires external confirmation and reference. Credit requires owner review of collections. The current shift close lists cash refunds separately, and Reports separates returns from void corrections.
+
+## Step 20 document delivery
+
+Shop settings configures a raster shop logo and footer note. The till receipt, native sale history and Transactions & orders can print, download or share a receipt. Held orders offers the same tools for an issued unpaid invoice. Device sharing opens the share sheet where available, with copy or download for sending through a chosen app.
