@@ -1,231 +1,39 @@
 "use client";
-
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
-
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
-import { BookmarkCheck } from "lucide-react";
-import { db, type ReservedOrderRecord } from "../../lib/db";
-import { ugx } from "../../lib/money";
-import { validateReservedOrderInput } from "../../lib/dashboard/tools";
-import { generateId } from "../../lib/uuid";
-import { DataTable, Input } from "../ui";
-import { StatusBadge } from "../site/StatusBadge";
-
-export function ReservedOrdersPanel() {
-  const [orders, setOrders] = useState<ReservedOrderRecord[]>([]);
-  const [shopId, setShopId] = useState("default-shop");
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [itemName, setItemName] = useState("");
-  const [qty, setQty] = useState("1");
-  const [unitPrice, setUnitPrice] = useState("");
-  const [deposit, setDeposit] = useState("0");
-  const [feedback, setFeedback] = useState("");
-
-  async function load() {
-    const [shops, rows] = await Promise.all([
-      ownerRows(db.shops),
-      ownerRows(db.reserved_orders),
-    ]);
-    setShopId(shops[0]?.id ?? "default-shop");
-    setOrders(rows.sort((a, b) => b.created_at.localeCompare(a.created_at)));
-  }
-
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function handleCreate(event: FormEvent) {
-    event.preventDefault();
-    await ownerContext(shopId);
-    setFeedback("");
-    const lineQty = Number(qty);
-    const priceVal = Number(unitPrice);
-    const depositVal = Number(deposit || "0");
-    const check = validateReservedOrderInput({
-      customerName,
-      lines: [{ name: itemName, qty: lineQty, unit_price: priceVal }],
-      depositUgx: depositVal,
-    });
-    if (!check.ok) {
-      setFeedback(check.error);
-      return;
-    }
-
-    await db.reserved_orders.add({
-      id: generateId(),
-      shop_id: shopId,
-      customer_id: null,
-      customer_name: customerName.trim(),
-      customer_phone: customerPhone.trim(),
-      lines: [
-        {
-          name: itemName.trim(),
-          qty: lineQty,
-          unit_price: priceVal,
-          line_total: check.total,
-        },
-      ],
-      total: check.total,
-      deposit_ugx: depositVal,
-      status: "held",
-      created_at: new Date().toISOString(),
-    });
-    setCustomerName("");
-    setCustomerPhone("");
-    setItemName("");
-    setQty("1");
-    setUnitPrice("");
-    setDeposit("0");
-    setFeedback("Reserved order saved.");
-    await load();
-  }
-
-  async function updateStatus(id: string, status: ReservedOrderRecord["status"]) {
-    await ownerContext(shopId);
-    await db.reserved_orders.update(id, { status });
-    await load();
-  }
-
-  return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-navy">Reserved orders</h1>
-            <StatusBadge state="now" />
-          </div>
-          <p className="mt-1 text-sm text-navy/65">
-            Track held orders, layaway deposits and pay-later invoices.
-          </p>
-        </div>
-        <Link href="/app/orders" className="btn-secondary text-xs">
-          ← Back to orders
-        </Link>
-      </header>
-
-      <form onSubmit={handleCreate} className="card space-y-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-navy">
-          <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
-          Create reserved / pay-later order
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Input
-            label="Customer name"
-            required
-            value={customerName}
-            onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="e.g. Kato Robert"
-          />
-          <Input
-            label="Customer phone (+256)"
-            value={customerPhone}
-            onChange={(e) => setCustomerPhone(e.target.value)}
-            placeholder="0791149592"
-          />
-          <Input
-            label="Item description"
-            required
-            value={itemName}
-            onChange={(e) => setItemName(e.target.value)}
-            placeholder="e.g. Office Desk"
-          />
-          <Input
-            label="Quantity"
-            type="number"
-            min={1}
-            required
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-          />
-          <Input
-            label="Unit price (UGX)"
-            type="number"
-            min={1}
-            required
-            value={unitPrice}
-            onChange={(e) => setUnitPrice(e.target.value)}
-            placeholder="250000"
-          />
-          <Input
-            label="Deposit paid (UGX)"
-            type="number"
-            min={0}
-            value={deposit}
-            onChange={(e) => setDeposit(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-primary text-sm">
-            Save reserved order
-          </button>
-          {feedback ? <p className="text-xs font-bold text-navy">{feedback}</p> : null}
-        </div>
-      </form>
-
-      <DataTable
-        rows={orders}
-        rowKey={(r) => r.id}
-        emptyMessage="No reserved or held orders yet."
-        columns={[
-          {
-            key: "customer",
-            header: "Customer",
-            render: (r) => (
-              <div>
-                <p className="font-bold text-navy">{r.customer_name}</p>
-                <p className="text-xs text-navy/60">
-                  {r.lines.map((l) => `${l.name} × ${l.qty}`).join(", ")}
-                </p>
-              </div>
-            ),
-          },
-          {
-            key: "total",
-            header: "Total",
-            align: "right",
-            numeric: true,
-            render: (r) => ugx(r.total),
-          },
-          {
-            key: "balance",
-            header: "Balance due",
-            align: "right",
-            numeric: true,
-            render: (r) => ugx(r.total - r.deposit_ugx),
-          },
-          {
-            key: "status",
-            header: "Status",
-            render: (r) => (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full bg-teal-soft px-2.5 py-0.5 text-[11px] font-bold uppercase text-navy">
-                  {r.status}
-                </span>
-                {r.status === "held" ? (
-                  <button
-                    type="button"
-                    onClick={() => void updateStatus(r.id, "invoiced")}
-                    className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-teal-soft"
-                  >
-                    Mark invoiced
-                  </button>
-                ) : null}
-                {r.status === "invoiced" ? (
-                  <button
-                    type="button"
-                    onClick={() => void updateStatus(r.id, "completed")}
-                    className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-teal-soft"
-                  >
-                    Complete
-                  </button>
-                ) : null}
-              </div>
-            ),
-          },
-        ]}
-      />
-    </div>
-  );
+import {useCallback,useEffect,useRef,useState} from "react";
+import {db,type ReservedOrderRecord} from "../../lib/db";
+import {getCurrentUser} from "../../lib/session";
+import {getDeviceToken,syncNow} from "../../lib/sync";
+import {setSyncProof} from "../../lib/sync-proof";
+import {generateId} from "../../lib/uuid";
+import {ugx} from "../../lib/money";
+import {parseHeldCommand,type HeldCommand,type HeldManifest,type HeldOverride,type HeldTender} from "../../lib/commerce/held-orders";
+import {Input} from "../ui";
+type Order={id:string;reference:string;revision:number;status:string;customer_id:string|null;customer_name:string;manifest:HeldManifest;cancel_reason:string;invoice:any;sale:{id:string;status:string;total:number}|null};
+type Quote={lines:HeldManifest['lines'];total:number;reviewHash:string;warnings:string[];allocations?:{productId:string;quantity:number;batchCode:string;location:string;estimated:boolean}[]};
+type Data={businessId:string;shops:{id:string;name:string}[];products:{id:string;name:string;unit:string;selling_price:number}[];customers:{id:string;name:string;phone:string}[];moreProducts:boolean;moreCustomers:boolean;orders:Order[];next:string|null;selected:Order|null;quote:Quote|null;quoteError:string;history:{id:string;action:string;createdAt:string;note?:string}[];historyNext:string|null};
+async function request(query:string,body?:unknown){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45000);try{const r=await fetch('/api/platform/held-orders'+query,{method:body?'POST':'GET',cache:'no-store',headers:body?{'Content-Type':'application/json',Authorization:'Bearer '+getDeviceToken()}:undefined,body:body?JSON.stringify(body):undefined,signal:controller.signal});const v=await r.json();if(!r.ok)throw Object.assign(new Error(String(v.error??'Could not read held orders').replaceAll('_',' ')),{status:r.status});return v;}finally{clearTimeout(timer);}}
+export function ReservedOrdersPanel(){
+ const [data,setData]=useState<Data|null>(null),[shop,setShop]=useState(''),[held,setHeld]=useState(''),[search,setSearch]=useState(''),[personSearch,setPersonSearch]=useState(''),[state,setState]=useState('open'),[pin,setPin]=useState(''),[reference,setReference]=useState(''),[customer,setCustomer]=useState(''),[note,setNote]=useState(''),[lines,setLines]=useState<{productId:string;qty:number}[]>([]),[product,setProduct]=useState(''),[qty,setQty]=useState('1'),[editing,setEditing]=useState(false),[overrides,setOverrides]=useState<HeldOverride[]>([]),[overrideProduct,setOverrideProduct]=useState(''),[overridePrice,setOverridePrice]=useState(''),[overrideReason,setOverrideReason]=useState(''),[confirmed,setConfirmed]=useState(false),[tenders,setTenders]=useState<HeldTender[]>([]),[method,setMethod]=useState<HeldTender['method']>('cash'),[amount,setAmount]=useState(''),[gross,setGross]=useState(''),[pending,setPending]=useState<HeldCommand|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[legacy,setLegacy]=useState<ReservedOrderRecord[]>([]);
+ const generation=useRef(0),lock=useRef(false),identity=useRef<{actorId:string;shopId:string;businessId:string}|null>(null),key=useRef(''),latest=useRef({shop,held,search,personSearch,state});latest.current={shop,held,search,personSearch,state};
+ const load=useCallback(async(target?:string,id?:string,cursor?:string,historyCursor?:string)=>{const rev=++generation.current;setLoading(true);try{const user=await getCurrentUser(),native=user?await db.shops.get(user.shopId):null;if(!user||user.role!=='owner'||!native||!getDeviceToken())throw new Error('Connect this till and unlock as owner first.');const v=latest.current,branch=target||v.shop||user.shopId,selected=id??v.held,result:Data=await request('?'+new URLSearchParams({shop:branch,held:selected,q:v.search,customerSearch:v.personSearch,state:v.state,...(cursor?{cursor}:{}),...(historyCursor?{historyCursor}:{})}));if(result.businessId!==native.business_id)throw new Error('Sign in to the owner account for this till’s business.');if(rev!==generation.current)return false;identity.current={actorId:user.userId,shopId:user.shopId,businessId:native.business_id};key.current='kan_held_command_'+native.business_id;let saved=null;try{const raw=sessionStorage.getItem(key.current);if(raw)saved=parseHeldCommand(JSON.parse(raw));}catch{sessionStorage.removeItem(key.current);}setPending(saved);setShop(branch);setHeld(selected);setData(old=>({...result,orders:cursor&&old?[...old.orders,...result.orders.filter(o=>!old.orders.some(p=>p.id===o.id))]:result.orders,history:historyCursor&&old?[...old.history,...result.history.filter(o=>!old.history.some(p=>p.id===o.id))]:result.history}));setLegacy(await db.reserved_orders.where('shop_id').equals(branch).toArray());setConfirmed(false);setOverrides([]);setTenders([]);return true;}catch(e){if(rev===generation.current){identity.current=null;setData(null);setPin('');setMessage(e instanceof Error?e.message:'Could not read held orders');}return false;}finally{if(rev===generation.current)setLoading(false);}},[]);
+ const invalidate=useCallback(()=>{generation.current++;},[]);
+ useEffect(()=>{void load();const clear=()=>{generation.current++;identity.current=null;setData(null);setLoading(false);setPin('');setMessage('Owner access changed. Unlock and refresh.');};const focus=()=>{if(document.visibilityState==='visible'){setPin('');void load();}};window.addEventListener('kan-session',clear);window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus);return()=>{invalidate();window.removeEventListener('kan-session',clear);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);};},[load,invalidate]);
+ async function send(c:HeldCommand){if(lock.current)return;lock.current=true;setBusy(true);setMessage('');const rev=generation.current,storageKey=key.current;let attempted=false,posted=false;try{if(!navigator.onLine)throw new Error('Connect to manage shared held orders. Ordinary till sales still work offline.');const user=await getCurrentUser();if(!user||user.role!=='owner'||user.userId!==identity.current?.actorId||user.shopId!==identity.current?.shopId)throw new Error('Unlock as owner and refresh first.');if(!/^\d{4,6}$/.test(pin))throw new Error('Enter the current owner PIN.');if(await db.outbox.filter(e=>e.synced_at===null).count())throw new Error('Sync pending till work first.');if(c.action==='checkout'&&c.shopId!==user.shopId)throw new Error('Checkout needs the paired till for this branch.');if(c.action!=='preview'){sessionStorage.setItem(storageKey,JSON.stringify(c));setPending(c);}attempted=true;const result=await request('',{...c,actor:{id:user.userId,pin}});posted=true;if(c.action!=='preview'){sessionStorage.removeItem(storageKey);setPending(null);}if(rev!==generation.current)throw new Error('Owner access changed after the request.');if(c.action==='preview'){setData(old=>old?{...old,quote:result.quote,quoteError:''}:old);setConfirmed(false);setTenders([]);setMessage('Current prices reviewed. Check the total and physical goods before checkout.');return;}setSyncProof({id:user.userId,shopId:user.shopId,pin});if(c.action==='checkout'){await syncNow();if(!await db.sales.get(result.saleId))throw new Error('The linked sale has not downloaded yet.');}setEditing(false);setLines([]);setNote('');if(!await load(c.shopId,c.heldId))throw new Error('Could not refresh order history.');setMessage(c.action==='checkout'?'Sale completed exactly once. View the linked sale and customer account.':'Order saved. No stock, payment or customer debt was posted.');}catch(e){const detail=e instanceof Error?e.message:'Could not save held order';setMessage(posted?'Request accepted, but refresh failed. Refresh or sync; do not create a replacement. '+detail:attempted&&c.action!=='preview'?'Request outcome needs review. Retry the same saved request. '+detail:detail);}finally{lock.current=false;setBusy(false);}}
+ function command(action:HeldCommand['action'],extra:Record<string,unknown>={}){try{if(pending)throw new Error('Resolve the saved request first.');void send(parseHeldCommand({id:generateId(),shopId:shop,heldId:data?.selected?.id,revision:data?.selected?.revision,action,reference,customerId:customer||null,note,lines,overrides,...extra}));}catch(e){setMessage(e instanceof Error?e.message:'Check order fields');}}
+ async function checkout(){try{if(!confirmed||!data?.quote)throw new Error('Review prices and confirm all goods first.');const shifts=await db.shifts.where('shop_id').equals(shop).filter(s=>s.status==='open').toArray();if(shifts.length!==1)throw new Error('Open and sync this branch till first.');command('checkout',{shiftId:shifts[0].id,reviewHash:data.quote.reviewHash,confirmed,tenders,customerId:customer||data.selected?.customer_id||null});}catch(e){setMessage(e instanceof Error?e.message:'Check checkout');}}
+ function addLine(){const n=Number(qty);if(!product||!Number.isSafeInteger(n)||n<1||lines.some(l=>l.productId===product)||lines.length>=20){setMessage('Choose a distinct SKU and a positive whole quantity, up to 20 products.');return;}setLines([...lines,{productId:product,qty:n}]);}
+ function choose(o:Order){setEditing(false);setCustomer(o.customer_id??'');setLines([]);setNote('');void load(shop,o.id);}
+ const order=data?.selected,quote=data?.quote,active=order&&['held','invoiced'].includes(order.status),disabled=busy||!!pending||loading;
+ return <div className="min-w-0 break-words space-y-6"><header><p className="text-sm font-bold text-navy/70">Orders · Owner workspace</p><h1 className="mt-1 text-3xl font-bold tracking-tight text-navy">Held orders & invoices</h1><p className="mt-2 max-w-prose text-sm">Save a quote, review today’s prices, then issue all goods in one sale. Holds and unpaid invoices reserve no stock and create no debt. No advance deposits.</p></header><nav className="flex flex-wrap gap-4 text-sm"><Link className="min-h-[44px] underline" href="/sell">Open till</Link><Link className="min-h-[44px] underline" href="/app/orders">Sales & returns</Link><Link className="min-h-[44px] underline" href="/customers">Customer accounts & collections</Link></nav>{message?<p role="status" className="break-words rounded-xl border border-navy/20 p-4 text-sm">{message}</p>:null}<button className="btn-secondary" disabled={busy||loading} onClick={()=>void load()}>Refresh held orders</button>{loading?<p role="status" className="text-sm">Reading held orders…</p>:null}{data?<>
+ <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="held-branch" className="block text-sm font-bold">Order branch</label><select id="held-branch" className="input mt-2 min-h-[44px] w-full" disabled={disabled} value={shop} onChange={e=>{setShop(e.target.value);setProduct('');setCustomer('');setLines([]);setEditing(false);void load(e.target.value,'');}}>{data.shops.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></div><Input label="Current owner PIN" type="password" autoComplete="off" inputMode="numeric" maxLength={6} value={pin} disabled={busy} onChange={e=>setPin(e.target.value)}/></div>
+ {pending?<section className="space-y-3 border-y border-amber-700 py-4"><h2 className="text-xl font-bold">Recover saved order request</h2><p className="break-words text-sm">{pending.action} · {pending.heldId}. Retry this exact request before making another change. Lost checkout replies cannot create a second sale.</p><button className="btn-primary" disabled={busy} onClick={()=>void send(pending)}>Retry saved order request</button><button className="btn-secondary ml-2" disabled={busy} onClick={()=>{if(window.confirm('Discard this local request only? Refresh and review the existing order and linked sale before making another change.')){sessionStorage.removeItem(key.current);setPending(null);void load(pending.shopId,pending.heldId);}}}>Review without retrying</button></section>:null}
+ <section className="space-y-4 border-t border-navy/15 pt-5"><button className="btn-secondary" disabled={disabled} onClick={()=>{setEditing(false);setLines([]);setCustomer('');setReference('');setNote('');void load(shop,'');}}>Start a new quote</button><h2 className="text-xl font-bold">{editing?'Edit held quote':'Create a held order'}</h2><div className="grid gap-4 sm:grid-cols-2"><Input label="Order reference" value={reference} maxLength={120} disabled={disabled||editing} onChange={e=>setReference(e.target.value)}/><Input label="Find customer" value={personSearch} disabled={disabled} onChange={e=>setPersonSearch(e.target.value)}/></div><button className="btn-secondary" disabled={disabled} onClick={()=>void load()}>Find customers</button><label htmlFor="held-customer" className="block text-sm font-bold">Order customer</label><select id="held-customer" className="input min-h-[44px] w-full" value={customer} disabled={disabled||order?.status==='invoiced'} onChange={e=>setCustomer(e.target.value)}><option value="">Walk-in cash customer</option>{order?.customer_id&&!data.customers.some(c=>c.id===order.customer_id)?<option value={order.customer_id}>{order.customer_name}</option>:null}{data.customers.map(c=><option key={c.id} value={c.id}>{c.name} {c.phone}</option>)}</select>{data.moreCustomers?<p className="text-sm">Showing 200 customers. Narrow the search.</p>:null}<p className="text-sm">A customer is required for invoices or credit. Collections use the customer’s deni account.</p><Input label="Find order product" value={search} disabled={disabled} onChange={e=>setSearch(e.target.value)}/><button className="btn-secondary" disabled={disabled} onClick={()=>void load()}>Find order products</button><div className="grid gap-3 sm:grid-cols-[1fr_8rem_auto]"><div><label htmlFor="held-product" className="block text-sm font-bold">Order product</label><select id="held-product" className="input mt-2 min-h-[44px] w-full" value={product} disabled={disabled} onChange={e=>setProduct(e.target.value)}><option value="">Choose product</option>{data.products.map(p=><option key={p.id} value={p.id}>{p.name} · {p.unit} · {ugx(p.selling_price)}</option>)}</select></div><Input label="Order quantity" inputMode="numeric" value={qty} disabled={disabled} onChange={e=>setQty(e.target.value)}/><button className="btn-secondary self-end" disabled={disabled} onClick={addLine}>Add SKU</button></div>{data.moreProducts?<p className="text-sm">Showing 200 SKUs. Narrow the search.</p>:null}{!data.products.length?<p>Add products to this branch before holding an order.</p>:null}{lines.map((l,i)=><div key={l.productId} className="flex items-center justify-between gap-3 border-b border-navy/15 py-2 text-sm"><span className="break-words">{data.products.find(p=>p.id===l.productId)?.name??order?.manifest.lines.find(p=>p.productId===l.productId)?.name??l.productId} × {l.qty}</span><button className="btn-secondary" disabled={disabled} onClick={()=>setLines(lines.filter((_,n)=>i!==n))}>Remove</button></div>)}<Input label="Order note / change reason" maxLength={300} value={note} disabled={disabled} onChange={e=>setNote(e.target.value)}/><div className="flex flex-wrap gap-3"><button className="btn-primary" disabled={disabled||!lines.length} onClick={()=>command(editing?'edit':'create')}>{editing?'Save quote changes':'Save held order'}</button>{editing?<button className="btn-secondary" disabled={disabled} onClick={()=>{setEditing(false);setLines([]);}}>Stop editing</button>:null}</div></section>
+ <section className="space-y-3 border-t border-navy/15 pt-5"><h2 className="text-xl font-bold">Find & resume an order</h2><label htmlFor="held-state" className="block text-sm font-bold">Order state</label><select id="held-state" className="input min-h-[44px] w-full" disabled={disabled} value={state} onChange={e=>{setState(e.target.value);latest.current.state=e.target.value;void load(shop,'');}}>{['open','held','invoiced','completed','cancelled','all'].map(s=><option key={s}>{s}</option>)}</select>{data.orders.length?data.orders.map(o=><button key={o.id} className="flex min-h-[60px] w-full flex-wrap items-center justify-between gap-2 border-b border-navy/15 py-3 text-left text-sm" disabled={disabled} onClick={()=>choose(o)}><span className="break-words font-bold">{o.reference} · {o.customer_name||'Walk-in'}</span><span>{o.status} · {ugx(o.manifest.lines.reduce((n,l)=>n+l.qty*l.unitPrice,0))}</span><span className="underline">Resume / view</span></button>):<p>No orders in this view. Choose products above and save a held order.</p>}{data.next?<button className="btn-secondary" disabled={disabled} onClick={()=>void load(shop,held,data.next!)}>Load older orders</button>:null}</section>
+ {order?<section className="space-y-4 border-t border-navy/15 pt-5"><h2 className="break-words text-xl font-bold">{order.reference} · {order.status}</h2><p className="text-sm">Saved quote · Revision {order.revision} · {order.customer_name||'Walk-in customer'}</p>{order.manifest.lines.map(l=><p key={l.productId} className="text-sm">{l.name} · {l.qty} {l.unit} × {ugx(l.unitPrice)}</p>)}{order.cancel_reason?<p className="text-sm">Cancellation: {order.cancel_reason}</p>:null}{order.sale?<div className="space-y-2 text-sm"><p className="break-words font-bold">Linked sale {order.sale.id} · {order.sale.status} · {ugx(order.sale.total)}</p><p>Review tenders and customer accounts for payment and debt. Later collections are customer-level; no paid balance is inferred for this invoice. Ordinary owner voids preserve this link and do not reopen the order.</p></div>:null}
+ {order.invoice?<article className="space-y-2 rounded-xl border border-navy/20 p-4 text-sm" data-testid="held-invoice"><h3 className="text-xl font-bold">Unpaid order invoice</h3><p>{order.invoice.businessName} · {order.invoice.shopName}</p><p>{order.invoice.customerName} {order.invoice.customerPhone}</p><p className="break-words">{order.invoice.id} · {order.invoice.issuedAt}</p>{order.invoice.lines.map((l:any)=><p key={l.productId}>{l.name} · {l.qty} {l.unit} × {ugx(l.unitPrice)}</p>)}<p className="font-bold">Quoted total {ugx(order.invoice.total)}</p><p>No goods issued by this document. No stock reserved, deposit received or debt posted. Final prices are reviewed at checkout. Document retained after cancellation or completion.</p></article>:null}
+ {active?<><div className="flex flex-wrap gap-3">{order.status==='held'?<><button className="btn-secondary" disabled={disabled} onClick={()=>{setEditing(true);setReference(order.reference);setCustomer(order.customer_id??'');setLines(order.manifest.lines.map(({productId,qty})=>({productId,qty})));setNote('');}}>Edit this quote</button><button className="btn-secondary" disabled={disabled||!order.customer_id} onClick={()=>command('invoice')}>Issue unpaid invoice</button></>:null}<button className="btn-secondary" disabled={disabled||!note.trim()} onClick={()=>command('cancel')}>Cancel order with reason</button></div><div className="space-y-3 border-t border-navy/15 pt-4"><h3 className="text-xl font-bold">Review current checkout prices</h3>{data.quoteError?<p role="alert">{data.quoteError}</p>:null}{quote?<>{quote.lines.map(l=><p key={l.productId} className="text-sm">{l.name} · {l.qty} {l.unit} × {ugx(l.unitPrice)}</p>)}<p className="text-xl font-bold">Current total {ugx(quote.total)}</p>{quote.allocations?.map((a,i)=><p key={i} className="text-sm">{quote.lines.find(l=>l.productId===a.productId)?.name} · {a.quantity} · {a.batchCode} · {a.location}{a.estimated?' · Estimated cost':''}</p>)}{quote.warnings.map(w=><p key={w} className="text-sm font-bold">{w}</p>)}</>:null}<label htmlFor="held-override" className="block text-sm font-bold">Owner price product</label><select id="held-override" className="input min-h-[44px] w-full" disabled={disabled} value={overrideProduct} onChange={e=>setOverrideProduct(e.target.value)}><option value="">Choose quote product</option>{order.manifest.lines.map(l=><option key={l.productId} value={l.productId}>{l.name}</option>)}</select><div className="grid gap-3 sm:grid-cols-2"><Input label="Owner unit price (UGX)" inputMode="numeric" value={overridePrice} disabled={disabled} onChange={e=>setOverridePrice(e.target.value)}/><Input label="Owner price reason" value={overrideReason} disabled={disabled} onChange={e=>setOverrideReason(e.target.value)}/></div><button className="btn-secondary" disabled={disabled} onClick={()=>{const next=[...overrides.filter(o=>o.productId!==overrideProduct),{productId:overrideProduct,unitPrice:Number(overridePrice),reason:overrideReason}];try{if(!overridePrice.trim())throw new Error('Enter the owner unit price explicitly, including 0 for a free line.');parseHeldCommand({id:generateId(),shopId:shop,heldId:order.id,revision:order.revision,action:'preview',overrides:next});setOverrides(next);command('preview',{overrides:next});}catch(e){setMessage(e instanceof Error?e.message:'Check owner price');}}}>Review owner price</button><button className="btn-secondary ml-2" disabled={disabled} onClick={()=>{setOverrides([]);command('preview',{overrides:[]});}}>Review current list / promotion prices</button><p className="text-sm">All locations use FEFO. Expired batches are excluded. Stock shortage warns and allows sale; physically check every good.</p></div><div className="space-y-3 border-t border-navy/15 pt-4"><h3 className="text-xl font-bold">Record payment & issue goods</h3><p className="text-sm">Use this branch’s connected, synced open till. MoMo is a manual record: confirm receipt separately.</p><label htmlFor="held-method" className="block text-sm font-bold">Payment method</label><select id="held-method" className="input min-h-[44px] w-full" value={method} disabled={disabled} onChange={e=>setMethod(e.target.value as HeldTender['method'])}>{['cash','mtn_momo','airtel_money','credit'].map(m=><option key={m}>{m}</option>)}</select><div className="grid gap-3 sm:grid-cols-2"><Input label="Applied payment (UGX)" inputMode="numeric" value={amount} disabled={disabled} onChange={e=>setAmount(e.target.value)}/>{method==='cash'?<Input label="Cash received (UGX)" inputMode="numeric" value={gross} disabled={disabled} onChange={e=>setGross(e.target.value)}/>:null}</div><button className="btn-secondary" disabled={disabled} onClick={()=>{const n=Number(amount),g=method==='cash'?Number(gross||amount):n;if(!Number.isSafeInteger(n)||n<=0||n>2147483647||!Number.isSafeInteger(g)||g<n||g>2147483647||tenders.length>=20){setMessage('Enter positive whole UGX amounts; cash received must cover the applied payment.');return;}setTenders([...tenders,{method,amount:n,...(method==='cash'?{amountTendered:g}:{})}]);}}>Add payment</button>{tenders.map((t,i)=><div key={i} className="flex items-center justify-between gap-2 text-sm"><span>{t.method} · {ugx(t.amount)}{t.method==='cash'?' · Change '+ugx((t.amountTendered??t.amount)-t.amount):''}</span><button className="btn-secondary" disabled={disabled} onClick={()=>setTenders(tenders.filter((_,n)=>i!==n))}>Remove payment</button></div>)}<p className="text-sm font-bold">Applied {ugx(tenders.reduce((n,t)=>n+t.amount,0))} of {ugx(quote?.total??0)}</p><label className="flex min-h-[44px] items-start gap-3 text-sm"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={confirmed} disabled={disabled} onChange={e=>setConfirmed(e.target.checked)}/>I reviewed current prices and confirm all listed physical goods are being issued now.</label><button className="btn-primary" disabled={disabled||!confirmed||!quote||tenders.reduce((n,t)=>n+t.amount,0)!==quote.total} onClick={()=>void checkout()}>Complete linked sale</button></div></>:null}
+ <div className="space-y-2 border-t border-navy/15 pt-4"><h3 className="text-xl font-bold">Order history</h3>{data.history.map(e=><p key={e.id} className="break-words text-sm">{e.action} · {e.createdAt}{e.note?' · '+e.note:''}</p>)}{data.historyNext?<button className="btn-secondary" disabled={disabled} onClick={()=>void load(shop,held,undefined,data.historyNext!)}>Load older order history</button>:null}</div></section>:null}
+ {legacy.length?<section className="space-y-3 border-t border-amber-700 pt-5"><h2 className="text-xl font-bold">Legacy local orders · review only</h2><p className="text-sm">These older text-only records remain in native backups. Their status and recorded deposit do not prove a sale or payment. Reconcile with the owner before creating real-SKU orders.</p>{legacy.map(o=><p key={o.id} className="text-sm">{o.customer_name} · {o.lines.map(l=>l.name+' × '+l.qty).join(', ')} · {o.status} · Recorded deposit {ugx(o.deposit_ugx)}</p>)}</section>:null}
+ </>:null}</div>;
 }

@@ -3,7 +3,7 @@ import { PlatformError, PlatformNotConfiguredError } from "./service";
 
 export function platformErrorResponse(error: unknown) {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
-  if (["P1001", "P1002", "P2024", "P2028", "P2034"].includes(code)) {
+  if (["P1001", "P1002", "P1008", "P1017", "P2024", "P2028", "P2034"].includes(code)) {
     return NextResponse.json({ error: "platform_temporarily_unavailable" }, { status: 503 });
   }
   const name =

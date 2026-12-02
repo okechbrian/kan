@@ -20,7 +20,7 @@ export const DELEGATES: Record<string, string> = {
   deni_ledger: "deniLedger", cash_movements: "cashMovement",
   expenses: "expense", warehouses: "warehouse", batches: "batch",
 };
-type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor };
+type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor; authorizedHeldSaleId?: string };
 type Tx = Prisma.TransactionClient;
 // Prisma's generated delegate union has incompatible method overloads; validate at the protocol boundary.
 function model(tx: Tx, table: string): any { return (tx as any)[DELEGATES[table]]; }
@@ -196,6 +196,10 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
     if (!m || !SYNC_TABLE_SET.has(m.table) || typeof m.id !== "string" || !m.id || ids.has(m.id) || typeof m.row_id !== "string" || !m.row_id || !["insert", "update", "void"].includes(m.op) || !m.payload || typeof m.payload !== "object" || Array.isArray(m.payload)) throw new SyncError("Invalid mutation");
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("xfer:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("transfer_")||String(m.payload.ref_id??"").startsWith("xfer:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("xfer:")) throw new SyncError("Transfers are posted by the owner transfer service",403);
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("buy:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("purchase_")||String(m.payload.ref_id??"").startsWith("buy:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("buy:")) throw new SyncError("Purchases are posted by the owner purchasing service",403);
+    const heldSaleRef=m.table==='sales'?m.row_id:['sale_lines','tenders','deni_ledger'].includes(m.table)?m.payload.sale_id:m.table==='stock_movements'?m.payload.ref_id:null;
+    const heldPosting=m.table==='sales'&&m.op!=='void'||['sale_lines','tenders'].includes(m.table)||m.table==='stock_movements'&&m.payload.type==='sale'||m.table==='deni_ledger'&&m.payload.type==='sale_credit';
+    if(heldPosting&&typeof heldSaleRef==='string'&&heldSaleRef.startsWith('held:')&&identity.authorizedHeldSaleId!==heldSaleRef)throw new SyncError('Held orders are completed through the shared checkout service',403);
+    if(m.table==='sales'&&m.op!=='void'&&m.payload.held_order_id&&(identity.authorizedHeldSaleId!==m.row_id||m.row_id!=='held:'+m.payload.held_order_id))throw new SyncError('Held sale origin is server-authoritative',403);
     ids.add(m.id);
     assertActor(m.table, m.payload, identity.actor);
   }
