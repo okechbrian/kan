@@ -71,3 +71,4 @@ jobs:
           python scripts/check-purchasing.py --base http://localhost:3100
           python scripts/check-pricing.py --base http://localhost:3100
           python scripts/check-held-orders.py --base http://localhost:3100
+          python scripts/check-sale-returns.py --base http://localhost:3100

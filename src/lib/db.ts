@@ -152,7 +152,7 @@ export interface StockMovement {
   id: string;
   shop_id: string;
   product_id: string;
-  type: "sale" | "receive" | "adjust" | "void" | "transfer_out" | "transfer_return" | "purchase_return";
+  type: "sale" | "receive" | "adjust" | "void" | "transfer_out" | "transfer_return" | "purchase_return" | "sale_return";
   qty_delta: number;
   reason: string;
   user_id: string;
@@ -166,7 +166,7 @@ export interface DeniLedger {
   id: string;
   shop_id: string;
   customer_id: string;
-  type: "sale_credit" | "collection" | "void";
+  type: "sale_credit" | "collection" | "void" | "sale_return";
   amount: number;
   sale_id: string;
   user_id: string;
@@ -178,7 +178,7 @@ export interface CashMovement {
   id: string;
   shop_id: string;
   shift_id: string;
-  type: "draw" | "expense" | "collection_cash";
+  type: "draw" | "expense" | "collection_cash" | "refund";
   amount: number;
   reason: string;
   user_id: string;

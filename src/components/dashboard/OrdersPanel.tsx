@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { db, type Sale, type Tender } from "../../lib/db";
 import { ugx } from "../../lib/money";
+import { SaleReturnForm } from "./SaleReturnForm";
 import { voidSale } from "../../lib/sale";
 import { DataTable, Modal } from "../ui";
 import { StatusBadge } from "../site/StatusBadge";
@@ -17,6 +18,7 @@ type EnrichedSale = Sale & { methods: string; customerName: string; pricingNotes
 export function OrdersPanel() {
   const [rows, setRows] = useState<EnrichedSale[]>([]);
   const [filter, setFilter] = useState<"all" | "completed" | "credit" | "voided">("all");
+  const [returnTarget, setReturnTarget] = useState<EnrichedSale | null>(null);
   const [voidTarget, setVoidTarget] = useState<EnrichedSale | null>(null);
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -107,7 +109,7 @@ export function OrdersPanel() {
             ["all", "All"],
             ["completed", "Completed"],
             ["credit", "Credit (deni)"],
-            ["voided", "Voided / refunded"],
+            ["voided", "Voided"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -129,6 +131,7 @@ export function OrdersPanel() {
         <p className="rounded-xl bg-teal-soft p-3 text-xs font-bold text-navy">{feedback}</p>
       ) : null}
 
+      {returnTarget && <SaleReturnForm key={returnTarget.id} saleId={returnTarget.id} shopId={returnTarget.shop_id} onPosted={load} />}
       <DataTable
         rows={filtered}
         rowKey={(row) => row.id}
@@ -163,14 +166,17 @@ export function OrdersPanel() {
             header: "Status",
             render: (row) =>
               row.status === "completed" ? (
+                <>
+                <button type="button" className="btn-secondary text-xs" onClick={()=>setReturnTarget(row)}>Return / refund</button>
                 <button
                   type="button"
                   onClick={() => setVoidTarget(row)}
                   className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-navy/15 px-2.5 py-1 text-xs font-bold text-navy hover:bg-guava-soft"
                 >
                   <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  Void / refund
+                  Void sale
                 </button>
+                </>
               ) : (
                 <span className="rounded-full bg-guava-soft px-2.5 py-1 text-[11px] font-bold uppercase text-navy">
                   Voided

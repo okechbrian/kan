@@ -14,6 +14,7 @@ import {
   salesByDay,
   type SaleLike,
 } from "../../lib/analytics/sales";
+import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
 import {
   accountStatement,
@@ -28,6 +29,7 @@ import { StatusBadge } from "../site/StatusBadge";
 
 export function ReportsPanel() {
   const [active, setActive] = useState<ReportKey>("sales-report");
+  const [returns,setReturns] = useState<ReturnType<typeof returnReport>>([]);
   const [sales, setSales] = useState<SaleLike[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
@@ -44,6 +46,7 @@ export function ReportsPanel() {
         saleRows,
         allTenders,
         allLines,
+        stockMovements,
         custRows,
         expRows,
         cashMoves,
@@ -56,6 +59,7 @@ export function ReportsPanel() {
         ownerRows(db.sales, false, "view_reports"),
         ownerRows(db.tenders, false, "view_reports"),
         ownerRows(db.sale_lines, false, "view_reports"),
+        ownerRows(db.stock_movements, false, "view_reports"),
         ownerRows(db.customers, false, "view_reports"),
         ownerRows(db.expenses, false, "view_reports"),
         ownerRows(db.cash_movements, false, "view_reports"),
@@ -66,6 +70,7 @@ export function ReportsPanel() {
         ownerRows(db.stock_transfers, false, "view_reports"),
       ]);
 
+      setReturns(returnReport(stockMovements,allLines));
       const prodMap = new Map(prodRows.map((p) => [p.id, p]));
       setSales(
         saleRows.map((row) => ({
@@ -115,21 +120,30 @@ export function ReportsPanel() {
     const totalExp = expenses.reduce((sum, e) => sum + e.amount, 0);
     const completed = sales.filter((s) => s.status === "completed");
     const voided = sales.filter((s) => s.status === "voided");
+    const returnedValue = returns.reduce((sum,row)=>sum+row.total,0);
+    const returnedCost = returns.reduce((sum,row)=>sum+row.cost,0);
+    const days = new Map(salesByDay(sales).map(row=>[row.day,row]));
+    for (const row of returns) {
+      const day = row.created_at.slice(0,10);
+      const daily = days.get(day) ?? {day,count:0,total:0};
+      days.set(day,{...daily,total:daily.total-row.total});
+    }
     return {
+      returnedValue,
       totalSales: completed.reduce((sum, s) => sum + s.total, 0),
       completedCount: completed.length,
       basket: averageBasket(sales),
       methods: methodTotals(sales),
       topProducts: productPerformance(sales),
-      profit: profitEstimate(sales, totalExp),
-      days: salesByDay(sales).slice(-14),
+      profit: profitEstimate(sales, totalExp) - returnedValue + returnedCost,
+      days: Array.from(days.values()).sort((a,b)=>a.day.localeCompare(b.day)).slice(-14),
       valuation: inventoryValuation(products),
       expCats: expensesByCategory(expenses),
       statement: accountStatement({ sales, expenses, purchases }),
       voided,
       lowStock: stockAlerts(products),
     };
-  }, [sales, expenses, products, purchases]);
+  }, [sales, expenses, products, purchases, returns]);
 
   function exportActiveCsv() {
     let csv = "";
@@ -138,6 +152,8 @@ export function ReportsPanel() {
         ["Date", "Sales count", "Total UGX"],
         computed.days.map((d) => [d.day, d.count, d.total]),
       );
+    } else if (active === "refund-overview") {
+      csv = toCsv(["Date", "Kind", "Reversed UGX"], [...returns.map(row=>[row.created_at,"Return",row.total]),...computed.voided.map(row=>[row.created_at,"Void",row.total])]);
     } else if (active === "inventory-overview") {
       csv = toCsv(
         ["Product", "Qty", "Buy UGX", "Sell UGX"],
@@ -156,7 +172,8 @@ export function ReportsPanel() {
           ["Voided sales", computed.statement.voidedTotal],
           ["Expenses", computed.statement.totalExpenses],
           ["Purchases paid", computed.statement.purchasesPaid],
-          ["Net cash flow", computed.statement.netCashFlow],
+          ["Returns", computed.returnedValue],
+          ["Estimate after returns", computed.statement.netCashFlow - computed.returnedValue],
         ],
       );
     }
@@ -227,6 +244,8 @@ export function ReportsPanel() {
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-4">
             <StatCard label="Gross sales" value={ugx(computed.totalSales)} />
+            <StatCard label="Returns" value={ugx(computed.returnedValue)} />
+            <StatCard label="Net sales" value={ugx(computed.totalSales - computed.returnedValue)} />
             <StatCard label="Completed sales" value={String(computed.completedCount)} />
             <StatCard label="Average basket" value={ugx(computed.basket)} />
             <StatCard label="Profit estimate" value={ugx(computed.profit)} />
@@ -330,11 +349,12 @@ export function ReportsPanel() {
 
       {active === "refund-overview" ? (
         <DataTable
-          rows={computed.voided}
+          rows={[...returns.map(row=>({...row,kind:"Return"})),...computed.voided.map(row=>({...row,kind:"Void"}))]}
           rowKey={(v) => v.id}
           emptyMessage="No voided or refunded sales."
           columns={[
             { key: "date", header: "Date", render: (v) => v.created_at.slice(0, 16).replace("T", " ") },
+            { key: "kind", header: "Kind", render: (v) => v.kind },
             { key: "total", header: "Reversed amount", align: "right", numeric: true, render: (v) => ugx(v.total) },
           ]}
         />
@@ -398,8 +418,8 @@ export function ReportsPanel() {
           <StatCard label="Expenses" value={ugx(computed.statement.totalExpenses)} deltaTone="guava" />
           <StatCard label="Purchases paid" value={ugx(computed.statement.purchasesPaid)} />
           <StatCard
-            label="Net cash flow"
-            value={ugx(computed.statement.netCashFlow)}
+            label="Estimate after returns"
+            value={ugx(computed.statement.netCashFlow - computed.returnedValue)}
             deltaTone={computed.statement.netCashFlow >= 0 ? "teal" : "guava"}
           />
         </div>

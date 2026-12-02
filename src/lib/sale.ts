@@ -268,6 +268,9 @@ export async function voidSale(opts: { saleId: string; reason: string; userId: s
     if (!sale) throw new Error("Sale not found");
     await requireOwner(userId, sale.shop_id);
     if (sale.status === "voided") throw new Error("Sale is already voided");
+    if (await db.stock_movements.filter(row=>row.shop_id===sale.shop_id && row.ref_id===saleId && row.type==="sale_return").count()) {
+      throw new Error("Sale already has a return. Return the remaining lines instead.");
+    }
     const lines = await db.sale_lines.where("sale_id").equals(saleId).toArray();
     const tenders = await db.tenders.where("sale_id").equals(saleId).toArray();
     const now = new Date().toISOString();

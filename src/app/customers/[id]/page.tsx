@@ -15,6 +15,7 @@ import { recordDeniCollection } from "../../../lib/sale";
 import { BottomNav } from "../../../components/BottomNav";
 
 const TYPE_LABEL: Record<DeniLedger["type"], string> = {
+  sale_return: "Return credit",
   sale_credit: "Sale on deni",
   collection: "Collection",
   void: "Void",

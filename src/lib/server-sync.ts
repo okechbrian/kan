@@ -20,7 +20,7 @@ export const DELEGATES: Record<string, string> = {
   deni_ledger: "deniLedger", cash_movements: "cashMovement",
   expenses: "expense", warehouses: "warehouse", batches: "batch",
 };
-type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor; authorizedHeldSaleId?: string };
+type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor; authorizedHeldSaleId?: string; authorizedReturnId?: string };
 type Tx = Prisma.TransactionClient;
 // Prisma's generated delegate union has incompatible method overloads; validate at the protocol boundary.
 function model(tx: Tx, table: string): any { return (tx as any)[DELEGATES[table]]; }
@@ -196,6 +196,8 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
     if (!m || !SYNC_TABLE_SET.has(m.table) || typeof m.id !== "string" || !m.id || ids.has(m.id) || typeof m.row_id !== "string" || !m.row_id || !["insert", "update", "void"].includes(m.op) || !m.payload || typeof m.payload !== "object" || Array.isArray(m.payload)) throw new SyncError("Invalid mutation");
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("xfer:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("transfer_")||String(m.payload.ref_id??"").startsWith("xfer:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("xfer:")) throw new SyncError("Transfers are posted by the owner transfer service",403);
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("buy:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("purchase_")||String(m.payload.ref_id??"").startsWith("buy:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("buy:")) throw new SyncError("Purchases are posted by the owner purchasing service",403);
+    const returnPosting = m.row_id.startsWith("ret:") || (["stock_movements","deni_ledger"].includes(m.table) && m.payload.type === "sale_return") || (m.table === "cash_movements" && m.payload.type === "refund");
+    if (returnPosting && (!identity.authorizedReturnId || !m.row_id.startsWith(identity.authorizedReturnId + ":"))) throw new SyncError("Returns are posted by the owner return service",403);
     const heldSaleRef=m.table==='sales'?m.row_id:['sale_lines','tenders','deni_ledger'].includes(m.table)?m.payload.sale_id:m.table==='stock_movements'?m.payload.ref_id:null;
     const heldPosting=m.table==='sales'&&m.op!=='void'||['sale_lines','tenders'].includes(m.table)||m.table==='stock_movements'&&m.payload.type==='sale'||m.table==='deni_ledger'&&m.payload.type==='sale_credit';
     if(heldPosting&&typeof heldSaleRef==='string'&&heldSaleRef.startsWith('held:')&&identity.authorizedHeldSaleId!==heldSaleRef)throw new SyncError('Held orders are completed through the shared checkout service',403);
@@ -277,6 +279,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
         // Lifecycle changes use the version-checked owner API, never stale snapshots.
         if (!existing || ["name", "role", "pin_hash", "active", "shop_id", "business_id"].some((key) => row[key] !== existing[key])) throw new SyncError("Manage staff online from Users & PINs", 403);
       } else if (table === "sales" && m.op === "void") {
+        if (await database.stockMovement.count({where:{shop_id:identity.shopId,type:"sale_return",ref_id:row.id}})) throw new SyncError("Sale already has a return",409);
         if (!existing || !row.void_reason?.trim()) throw new SyncError("Invalid void");
         const reversal = mutations.find((item) => item.table === "stock_movements" && item.payload.type === "void" && item.payload.ref_id === row.id);
         const owner = reversal && await tx.user.findUnique({ where: { id: reversal.payload.user_id } });
@@ -363,7 +366,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
       const cash = await tx.cashMovement.findMany({ where: { shift_id: { in: shiftIds }, shop_id: identity.shopId } });
       for (const shift of closed) {
         const applied = completed.filter((sale) => sale.shift_id === shift.id).flatMap((sale) => sale.tenders).filter((t) => t.method === "cash").reduce((sum, t) => sum + t.amount, 0);
-        const movementTotal = cash.filter((m) => m.shift_id === shift.id).reduce((sum, m) => sum + (m.type === "collection_cash" ? m.amount : ["draw", "expense"].includes(m.type) ? -m.amount : 0), 0);
+        const movementTotal = cash.filter((m) => m.shift_id === shift.id).reduce((sum, m) => sum + (m.type === "collection_cash" ? m.amount : ["draw", "expense", "refund"].includes(m.type) ? -m.amount : 0), 0);
         const expected = shift.opening_float + applied + movementTotal;
         await tx.shift.update({ where: { id: shift.id }, data: { expected_cash: expected, variance: (shift.counted_cash ?? 0) - expected } });
       }

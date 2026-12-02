@@ -482,3 +482,8 @@ Sell defaults to the downloaded eligible promotional price, otherwise list price
 ## Step 18 — held orders and invoices (D68)
 
 /app/reserved-orders replaces local status toggles with the owner shared-order workspace: explicit branch, current owner PIN, bounded SKU/customer search, real quantities and references, saved quote revisions, reasoned edit/cancel and resumable selection. Customer-specific invoices preserve original identity/lines/prices/date; they explicitly issue no goods and post no debt. Review current list/promotion or reasoned owner price, FEFO/shortage warnings, balanced split cash/manual MoMo/credit, then confirm all physical goods before connected checkout. The native paired branch and a synced open shift are required; selection never rebinds books. Lost replies expose same-ID reload/retry without saving credentials. Completed orders show the unique ordinary sale, including later void status. Customer collections remain on the existing deni account; no per-invoice paid balance is inferred. Legacy text/deposit rows are read-only. No deposits, partial fulfilment or stock reservation.
+
+
+## Customer returns
+
+Transactions & orders opens the return form on a synced sale. Choose original line quantities, confirm physical receipt and allocate the returned value across eligible original tenders. Enter current owner PIN and a reason. MoMo requires external confirmation and reference. Credit requires owner review of collections. The current shift close lists cash refunds separately, and Reports separates returns from void corrections.

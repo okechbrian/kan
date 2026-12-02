@@ -73,7 +73,8 @@ export async function expectedCash(shiftId: string): Promise<number> {
     .filter((m) => m.type === "expense")
     .reduce((sum, m) => sum + m.amount, 0);
 
-  return shift.opening_float + cashSales + collections - draws - expenses;
+  const refunds = movements.filter(m => m.type === "refund").reduce((sum,m) => sum + m.amount,0);
+  return shift.opening_float + cashSales + collections - draws - expenses - refunds;
 }
 
 export async function shiftCashBreakdown(shiftId: string): Promise<{
@@ -82,6 +83,7 @@ export async function shiftCashBreakdown(shiftId: string): Promise<{
   collections: number;
   draws: number;
   expenses: number;
+  refunds: number;
   expected: number;
   momo: number;
   credit: number;
@@ -122,8 +124,8 @@ export async function shiftCashBreakdown(shiftId: string): Promise<{
     .filter((m) => m.type === "expense")
     .reduce((sum, m) => sum + m.amount, 0);
 
-  const expected =
-    shift.opening_float + cashSales + collections - draws - expenses;
+  const refunds = movements.filter(m => m.type === "refund").reduce((sum,m) => sum + m.amount,0);
+  const expected = shift.opening_float + cashSales + collections - draws - expenses - refunds;
 
   return {
     float: shift.opening_float,
@@ -131,6 +133,7 @@ export async function shiftCashBreakdown(shiftId: string): Promise<{
     collections,
     draws,
     expenses,
+    refunds,
     expected,
     momo,
     credit,

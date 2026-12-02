@@ -23,6 +23,7 @@ export default function CloseTillPage() {
     collections: number;
     draws: number;
     expenses: number;
+    refunds: number;
     expected: number;
     momo: number;
     credit: number;
@@ -137,6 +138,7 @@ export default function CloseTillPage() {
           <Row label="Cash sales" value={ugx(breakdown.cashSales)} />
           <Row label="Cash collections" value={ugx(breakdown.collections)} />
           <Row label="Draws" value={ugx(breakdown.draws)} />
+          {breakdown.refunds > 0 && <Row label="Cash refunds" value={ugx(breakdown.refunds)} />}
           {breakdown.expenses > 0 && (
             <Row label="Expenses" value={ugx(breakdown.expenses)} />
           )}

@@ -1,3 +1,4 @@
+import { returnLineId } from "./commerce/sale-returns";
 import {parsePromotion,parsePricing} from "./commerce/pricing";
 import Dexie from "dexie";
 import {batchBalance,validateBatchDates} from "./commerce/batch-ledger";
@@ -83,6 +84,17 @@ export function validateBackup(input: unknown): BackupData {
     const items=lines.get(sale.id) ?? [], payments=tenders.get(sale.id) ?? [];
     const total=items.reduce((sum,row) => sum+row.line_total,0), paid=payments.reduce((sum,row) => sum+row.amount,0);
     if (!items.length || !Number.isSafeInteger(total) || total !== sale.total || paid !== sale.total || items.some(row => row.qty <= 0 || row.line_total !== row.qty*row.unit_price) || payments.some(row => row.amount < 0 || (row.method === "credit" && !sale.customer_id))) throw new Error("Backup sale does not balance");
+  }
+  const returnedQuantities = new Map<string,number>();
+  for (const move of data.stock_movements) if (move.type === "sale_return") {
+    const original = lookup("sale_lines",returnLineId(move.id) ?? "");
+    const sale = lookup("sales",move.ref_id);
+    if (!original || sale?.status !== "completed" || sale.shop_id !== move.shop_id || original.sale_id !== move.ref_id ||
+        original.product_id !== move.product_id || (original.batch_id ?? null) !== (move.batch_id ?? null) ||
+        original.buying_price_snapshot !== move.unit_cost || move.qty_delta <= 0) throw new Error("Invalid backup return line");
+    const returned = (returnedQuantities.get(original.id) ?? 0) + move.qty_delta;
+    if (returned > original.qty) throw new Error("Backup return exceeds original quantity");
+    returnedQuantities.set(original.id,returned);
   }
   if (source.version === 3) {
     if (!Array.isArray(source.pending)) throw new Error("Missing pending backup work");
