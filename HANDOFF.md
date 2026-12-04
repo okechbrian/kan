@@ -338,3 +338,7 @@ D69 authorizes K19.01 original line quantities and original tender caps, K19.02 
 ## Step 20 receipt and invoice delivery
 
 Step 19 CI 46859893619 passed on e5526f2. D70 covers K20.01 branch branding persisted and synced, K20.02 original sale and invoice content, K20.03 printer-optional delivery, K20.04 document and browser verification. Existing receipt preview and issued invoice remain entry points. No sale or books change is needed to print or share. Email delivery remains pending with Resend, and the seven real shop days remain pending.
+
+## MTN MoMo sandbox paused — 2026-12-04
+
+The owner created an MTN MoMo developer account and deferred sandbox setup. To resume, subscribe to Collections in https://momodeveloper.mtn.com/Products/collections and find the primary subscription key at https://momodeveloper.mtn.com/profile. Use MTN's Sandbox Provisioning Collection from https://momodeveloper.mtn.com/content/html_widgets/0wwlz.html to generate the API User ID and API Key. Keep all three values private and out of Git. Step 21 remains deferred. Current pending work is Step 20 production browser acceptance and isolated fixture cleanup. Resend and the seven real shop days remain pending.
