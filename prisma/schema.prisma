@@ -330,6 +330,7 @@ model StoreOrder {
   delivery_fee   Int
   total          Int
   status         String    @default("pending")
+  checkout_hash  String?
   created_at     DateTime  @default(now())
   updated_at     DateTime  @updatedAt
 

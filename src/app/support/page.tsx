@@ -25,7 +25,7 @@ const TOPICS = [
   },
   {
     title: "I want an online store",
-    body: "Publish products and copy your buyer link from Online store. Online checkout is coming soon.",
+    body: "Publish products and copy your buyer link from Online store. Review buyer requests in the branch order inbox.",
     href: "/app/store",
     action: "Manage catalogue",
   },

@@ -2,7 +2,7 @@ import { ugandaDate } from "../commerce/batch-ledger";
 
 type Lot = { quantity: number; expiry_date: Date | null; ledger_tracked: boolean };
 
-export function hasPublicStock(total: number, expiryTracked: boolean, lots: Lot[], at = new Date()) {
+export function publicStockQuantity(total: number, expiryTracked: boolean, lots: Lot[], at = new Date()) {
   const today = ugandaDate(at);
   let expired = 0;
   let datedEligible = 0;
@@ -12,5 +12,10 @@ export function hasPublicStock(total: number, expiryTracked: boolean, lots: Lot[
     if (expiry && expiry < today) expired += lot.quantity;
     if (expiry && expiry >= today && lot.ledger_tracked) datedEligible += lot.quantity;
   }
-  return total - expired > 0 && (!expiryTracked || datedEligible > 0);
+  const remaining = Math.max(0, total - expired);
+  return expiryTracked ? Math.min(remaining, datedEligible) : remaining;
+}
+
+export function hasPublicStock(total: number, expiryTracked: boolean, lots: Lot[], at = new Date()) {
+  return publicStockQuantity(total, expiryTracked, lots, at) > 0;
 }

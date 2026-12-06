@@ -43,8 +43,8 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K22 / 22 | Bank/card gateways / P | `src/lib/payments/adapters.ts`; blocked | Agreed Uganda-supported providers, one per substep | Real provider payment roundtrip; no card storage |
 | K23 / 23 | Reconciliation/disputes / P,S,H | `src/lib/payments/reconcile.ts`; partial | Settlement, refund and dispute lifecycle | Provider fixture balances sales and payouts |
 | K24 / 24 | Gift cards / P | Payment method declaration; blocked | Issuer/provider and liability rules undecided | Concurrent redemption cannot overspend balance |
-| K25 / 25 | Public catalogue / O | `src/lib/platform/storefront.ts`, StorePanel | Public browse; checkout remains Step 26 | Fresh buyer sees only selected eligible branch stock and current synced list prices |
-| K26 / 26 | Checkout/order inbox / O,H | `src/lib/store/orders.ts`; blocked | Live order API intentionally returns 503 | Server-priced persisted order reaches merchant inbox |
+| K25 / 25 | Public catalogue / O | `src/lib/platform/storefront.ts`, StorePanel | Public browse; verified deployed | Fresh buyer sees only selected eligible branch stock and current synced list prices |
+| K26 / 26 | Checkout/order inbox / O,H | `src/lib/platform/store-orders.ts` | Unpaid requests; fulfilment is Step 27 | Server-priced persisted order reaches merchant inbox |
 | K27 / 27 | Delivery lifecycle / S,H | Store order helpers; partial | Reservation, dispatch, tracking and cancellation | Delivery/cancel reconcile stock and payment |
 | K28 / 28 | Store customization / O | StorePanel; partial | Persisted public branding/domain workflow | Published edits visible from another device |
 | K29 / 29 | Reviews / S | Store helpers; unverified | Verified purchase linkage and moderation | Buyer review is scoped; unrelated order denied |

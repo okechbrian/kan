@@ -82,9 +82,20 @@ async function main() {
       await db.product.update({ where: { id: f.item, shop_id: f.shop }, data: { selling_price: 3100 } });
       return;
     }
+    if (action === "verify-checkout-books") {
+      const where = { shop_id: f.shop };
+      const [orders, moves, sales, deni, cash] = await Promise.all([
+        db.storeOrder.count({ where }), db.stockMovement.count({ where }),
+        db.sale.count({ where }), db.deniLedger.count({ where }), db.cashMovement.count({ where }),
+      ]);
+      if (orders !== 1 || moves !== 4 || sales || deni || cash) throw new Error("Unexpected checkout books");
+      console.info("One request persisted; stock, sales, deni and cash books unchanged");
+      return;
+    }
     if (action !== "cleanup") throw new Error("Unknown fixture action");
     const scope = { shop_id: { in: [f.shop, f.otherShop] } };
     await db.$transaction(async tx => {
+      await tx.storeOrder.deleteMany({ where: scope });
       await tx.storefront.deleteMany({ where: scope });
       await tx.stockMovement.deleteMany({ where: scope });
       await tx.batch.deleteMany({ where: scope });

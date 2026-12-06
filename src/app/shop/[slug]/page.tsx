@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getServerDb } from "../../../lib/server-db";
 import { readPublicStorefront } from "../../../lib/platform/storefront";
-import { ugx } from "../../../lib/money";
+import { CheckoutCart } from "../../../components/store/CheckoutCart";
 
 export const metadata = { title: "Storefront" };
 export const dynamic = "force-dynamic";
@@ -24,19 +24,10 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
       </header>
       <main className="mx-auto max-w-4xl px-4 py-6">
         <p className="mb-6 text-sm text-navy/75">
-          {demo ? "Open a shop's shared link to see its available products." : "Online ordering is coming soon."}
+          {demo ? "Open a shop's shared link to see its available products." : "Add products to your cart and send an order request to the shop."}
         </p>
         {store.products.length ? (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {store.products.map((product, index) => (
-              <li key={index} className="card flex flex-col gap-2 p-4">
-                <h2 className="break-words text-lg font-bold text-navy">{product.name}</h2>
-                {product.variant && <p className="break-words text-sm text-navy/75">{product.variant}</p>}
-                <p className="mt-auto break-words text-lg font-bold text-navy">{ugx(product.price)}</p>
-                <p className="break-words text-sm text-navy/75">Per {product.unit}</p>
-              </li>
-            ))}
-          </ul>
+          <CheckoutCart slug={params.slug} products={store.products} />
         ) : <p className="card p-4 text-navy">There are no products available to browse right now.</p>}
       </main>
     </div>

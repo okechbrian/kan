@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ownerContext } from "../../lib/dashboard/access";
 import { getDeviceToken } from "../../lib/sync";
 import { ugx } from "../../lib/money";
+import { StoreOrderInbox } from "./StoreOrderInbox";
 
 type Publication = { slug: string; active: boolean; product_ids: string[]; revision: number };
 type Settings = {
@@ -163,6 +164,7 @@ export function StorePanel() {
           </section>
         </>
       )}
+      {data && <StoreOrderInbox key={shopId} shopId={shopId} />}
     </div>
   );
 }

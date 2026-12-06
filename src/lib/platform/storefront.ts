@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
-import { hasPublicStock } from "../store/public-stock";
+import { publicStockQuantity } from "../store/public-stock";
 import { slugifyShop } from "../store/catalogue";
 import { authenticateTillActor } from "../till-auth";
 import { deviceIdentity, SYNC_TRANSACTION_OPTIONS } from "../server-sync";
@@ -88,15 +88,28 @@ export async function saveStoreSettings(db: PrismaClient, ctx: SessionContext, t
 }
 
 export async function readPublicStorefront(db: PrismaClient, slug: string) {
-  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return null;
   return db.$transaction(async tx => {
-    const store = await tx.storefront.findFirst({
+    const store = await findPublishedStore(tx, slug);
+    if (!store) return null;
+    const rows = await readStoreProducts(tx, store.shop_id, store.product_ids);
+    return {
+      name: store.shop.name,
+      products: rows.filter(product => product.available > 0)
+        .map(({ id, name, unit, variant, price }) => ({ id, name, unit, variant, price })),
+    };
+  }, readOptions);
+}
+
+export function findPublishedStore(tx: Prisma.TransactionClient, slug: string) {
+    if (!/^[a-z0-9-]{1,80}$/.test(slug)) return null;
+    return tx.storefront.findFirst({
       where: { slug, active: true, revision: { gt: 0 }, shop: { active: true } },
       select: { shop_id: true, shop: { select: { name: true } }, product_ids: true },
     });
-    if (!store) return null;
-    const { shop_id } = store;
-    const product_id = { in: store.product_ids };
+}
+
+export async function readStoreProducts(tx: Prisma.TransactionClient, shop_id: string, ids: string[]) {
+    const product_id = { in: ids };
     const [products, totals, lots] = await Promise.all([
       tx.product.findMany({
         where: { shop_id, active: true, id: product_id },
@@ -119,13 +132,8 @@ export async function readPublicStorefront(db: PrismaClient, slug: string) {
       else lotsByProduct.set(lot.product_id, [lot]);
     }
     const at = new Date();
-    return {
-      name: store.shop.name,
-      products: products.flatMap(product =>
-        hasPublicStock(stock.get(product.id) ?? 0, product.expiry_tracked, lotsByProduct.get(product.id) ?? [], at)
-          ? [{ name: product.name, unit: product.unit, variant: product.variant_label, price: product.selling_price }]
-          : [],
-      ),
-    };
-  }, readOptions);
+    return products.map(product => ({
+      id: product.id, name: product.name, unit: product.unit, variant: product.variant_label, price: product.selling_price,
+      available: publicStockQuantity(stock.get(product.id) ?? 0, product.expiry_tracked, lotsByProduct.get(product.id) ?? [], at),
+    }));
 }
