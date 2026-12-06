@@ -369,13 +369,12 @@ Attendant never sees `/home`.
 - Empty: `No payments recorded yet. Complete a sale to see totals here.`
 - Manual confirmation only: no card data, gateway credentials or bank connection.
 
-## 20. Storefront preview — `/shop/[slug]` (R5)
+## 20. Public storefront catalogue — `/app/store` and `/shop/[slug]` (R5)
 
-- Public, path-based storefront on the main Vercel app (no DNS needed).
-- Header with shop name and `Coming soon` badge; honest note that browsing works offline but orders are not sent.
-- Product grid from the published catalogue (active, unexpired), prices in UGX.
-- Cart with quantity, delivery band (trading centre free / Kampala 5,000 / outside 15,000), phone entry and preview checkout that builds a local order but sends nothing.
-- Empty: `No products on this storefront yet. Add products on the till first.`
+- From the paired branch, the owner selects synced products, confirms the owner PIN, and copies the buyer link after publishing.
+- Buyers browse without an account. The grid displays eligible active products with current synced list prices in UGX.
+- The owner can update the selection or take the catalogue offline. Checkout opens in Step 26.
+- Empty: `There are no products available to browse right now.`
 
 ## 21. Channels — `/app/channels` and `/discover` (R6)
 

@@ -9,11 +9,6 @@ const CHANNELS = [
   { name: "Discover merchants", state: "soon" as const },
 ];
 
-const SOCIAL = [
-  { label: "WhatsApp", url: "https://wa.me/?text=Shop%20on%20Kan" },
-  { label: "Facebook", url: "https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fkan-sme.vercel.app%2Fshop%2Fdemo-duuka" },
-];
-
 export function ChannelsPanel() {
   return (
     <div className="space-y-6">
@@ -41,22 +36,10 @@ export function ChannelsPanel() {
 
       <EmptyPanel
         title="Share your storefront"
-        message="Public catalogue sharing and online orders are coming soon. The storefront preview uses books on this device only."
-        state="soon"
+        message="Publish your catalogue and copy the buyer link from Online store."
+        state="now"
         action={
-          <div className="flex flex-wrap gap-2">
-            {SOCIAL.map((item) => (
-              <a
-                key={item.label}
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-secondary text-sm"
-              >
-                {item.label}
-              </a>
-            ))}
-          </div>
+          <Link href="/app/store" className="btn-secondary text-sm">Manage catalogue</Link>
         }
       />
 

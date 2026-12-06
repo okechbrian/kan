@@ -1,0 +1,131 @@
+import { randomUUID } from "node:crypto";
+import { Prisma, type PrismaClient } from "@prisma/client";
+import { hasPublicStock } from "../store/public-stock";
+import { slugifyShop } from "../store/catalogue";
+import { authenticateTillActor } from "../till-auth";
+import { deviceIdentity, SYNC_TRANSACTION_OPTIONS } from "../server-sync";
+import { branch, owner } from "./suppliers";
+import { PlatformError, type SessionContext } from "./service";
+
+const publicationFields = {
+  slug: true, active: true, product_ids: true, revision: true,
+} satisfies Prisma.StorefrontSelect;
+const readOptions = {
+  ...SYNC_TRANSACTION_OPTIONS, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+};
+
+export async function readStoreSettings(db: PrismaClient, ctx: SessionContext, token: string, shopId: string, search: string) {
+  return db.$transaction(async tx => {
+    await owner(tx, ctx, token);
+    const shop = await branch(tx, ctx, shopId);
+    const [publication, products] = await Promise.all([
+      tx.storefront.findUnique({ where: { shop_id: shopId }, select: publicationFields }),
+      tx.product.findMany({
+        where: { shop_id: shopId, active: true, ...(search ? { name: { contains: search, mode: "insensitive" } } : {}) },
+        select: { id: true, name: true, unit: true, selling_price: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        take: 101,
+      }),
+    ]);
+    return { shopName: shop.name, publication: publication?.revision ? publication : null,
+      products: products.slice(0, 100), moreProducts: products.length > 100 };
+  }, readOptions);
+}
+
+const validId = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-zA-Z0-9:_-]{1,128}$/.test(value);
+
+export async function saveStoreSettings(db: PrismaClient, ctx: SessionContext, token: string, deviceToken: string, input: unknown) {
+  const { shopId, active, productIds, revision, actor } = (input ?? {}) as Record<string, unknown>;
+  if (!validId(shopId) || typeof active !== "boolean" ||
+      typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 ||
+      !Array.isArray(productIds) || productIds.length > 5000 || !productIds.every(validId) ||
+      (active && productIds.length === 0)) {
+    throw new PlatformError("invalid_storefront_settings", 400);
+  }
+  const ids = Array.from(new Set<string>(productIds)).sort();
+  const result = await db.$transaction(async tx => {
+    await owner(tx, ctx, token);
+    const shop = await branch(tx, ctx, shopId);
+    const device = await deviceIdentity(tx, deviceToken);
+    if (device?.shopId !== shopId || device.businessId !== ctx.businessId) {
+      throw new PlatformError("paired_branch_required", 403);
+    }
+    const auth = await authenticateTillActor(tx, device, actor);
+    if (!auth.ok) return { denied: auth };
+    if (auth.actor.role !== "owner") throw new PlatformError("owner_only", 403);
+
+    const current = await tx.storefront.findUnique({ where: { shop_id: shopId } });
+    if ((current?.revision ?? 0) !== revision) throw new PlatformError("storefront_changed_refresh", 409);
+    let selected = current?.product_ids ?? [];
+    if (active) {
+      const products = await tx.product.findMany({
+        where: { shop_id: shopId, id: { in: ids } }, select: { id: true, active: true },
+      });
+      if (products.length !== ids.length) throw new PlatformError("unknown_branch_product", 400);
+      selected = products.filter(product => product.active).map(product => product.id).sort();
+      if (!selected.length) throw new PlatformError("choose_an_active_product", 400);
+    }
+    const id = randomUUID();
+    const slug = current?.revision ? current.slug : `${slugifyShop(shop.name).replace(/-$/, "")}-${id}`;
+    const values = { slug, title: shop.name, active, product_ids: selected, revision: revision + 1 };
+    const publication = await tx.storefront.upsert({
+      where: { shop_id: shopId }, create: { id, shop_id: shopId, ...values }, update: values,
+      select: publicationFields,
+    });
+    await tx.auditEvent.create({
+      data: {
+        id: randomUUID(), business_id: ctx.businessId, account_id: ctx.accountId,
+        action: active ? "storefront.publish" : "storefront.unpublish",
+        target_type: "storefront", target_id: shopId,
+        metadata: JSON.stringify({ slug, revision: publication.revision, selected: selected.length }),
+      },
+    });
+    return { publication };
+  }, SYNC_TRANSACTION_OPTIONS);
+  if ("denied" in result && result.denied) throw new PlatformError(result.denied.error, result.denied.status);
+  return result.publication!;
+}
+
+export async function readPublicStorefront(db: PrismaClient, slug: string) {
+  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return null;
+  return db.$transaction(async tx => {
+    const store = await tx.storefront.findFirst({
+      where: { slug, active: true, revision: { gt: 0 }, shop: { active: true } },
+      select: { shop_id: true, shop: { select: { name: true } }, product_ids: true },
+    });
+    if (!store) return null;
+    const { shop_id } = store;
+    const product_id = { in: store.product_ids };
+    const [products, totals, lots] = await Promise.all([
+      tx.product.findMany({
+        where: { shop_id, active: true, id: product_id },
+        select: { id: true, name: true, unit: true, variant_label: true, selling_price: true, expiry_tracked: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+      tx.stockMovement.groupBy({
+        by: ["product_id"], where: { shop_id, product_id }, _sum: { qty_delta: true },
+      }),
+      tx.batch.findMany({
+        where: { shop_id, product_id, quantity: { gt: 0 }, expiry_date: { not: null } },
+        select: { product_id: true, quantity: true, expiry_date: true, ledger_tracked: true },
+      }),
+    ]);
+    const stock = new Map(totals.map(total => [total.product_id, total._sum.qty_delta ?? 0]));
+    const lotsByProduct = new Map<string, typeof lots>();
+    for (const lot of lots) {
+      const existing = lotsByProduct.get(lot.product_id);
+      if (existing) existing.push(lot);
+      else lotsByProduct.set(lot.product_id, [lot]);
+    }
+    const at = new Date();
+    return {
+      name: store.shop.name,
+      products: products.flatMap(product =>
+        hasPublicStock(stock.get(product.id) ?? 0, product.expiry_tracked, lotsByProduct.get(product.id) ?? [], at)
+          ? [{ name: product.name, unit: product.unit, variant: product.variant_label, price: product.selling_price }]
+          : [],
+      ),
+    };
+  }, readOptions);
+}

@@ -25,9 +25,9 @@ const TOPICS = [
   },
   {
     title: "I want an online store",
-    body: "A preview storefront is available at /shop/demo-duuka. Real orders open when cloud sync is configured.",
-    href: "/shop/demo-duuka",
-    action: "See preview",
+    body: "Publish products and copy your buyer link from Online store. Online checkout is coming soon.",
+    href: "/app/store",
+    action: "Manage catalogue",
   },
 ];
 

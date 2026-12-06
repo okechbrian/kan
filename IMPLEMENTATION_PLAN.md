@@ -5,7 +5,7 @@
 
 Read with: `KAN_SCOPE.md`, `LOCKED_PLAN.md`, `DECISIONS.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `AGENTS.md`.
 
-Builder agent: implement **one release at a time**. Current work is D70 Step 20 receipt and invoice delivery. Seven real shop days remain deferred and unverified; Step 13 is authorized by D63; Step 14 is authorized under D64; Step 15 is authorized under D65; Step 16 is authorized under D66; Step 16 is verified deployed at f7001ae; Step 17 is verified deployed at 22d1d4c (CI 46699243917, acceptance/pricing passed); Step 18 is verified deployed at 19da214. Step 19 is verified deployed at e5526f2. D70 authorizes Step 20. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
+Builder agent: implement **one release at a time**. D71 authorizes Step 25 public storefront catalogue ahead of Steps 21–24. Online checkout, MoMo, Resend and the seven real shop days remain pending. Step 13 is authorized by D63; Step 14 is authorized under D64; Step 15 is authorized under D65; Step 16 is authorized under D66; Step 16 is verified deployed at f7001ae; Step 17 is verified deployed at 22d1d4c (CI 46699243917, acceptance/pricing passed); Step 18 is verified deployed at 19da214. Step 19 is verified deployed at e5526f2. D70 authorizes Step 20. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
 
 ---
 
@@ -57,7 +57,7 @@ These are delivery steps, not an invented count of Konna's individual tools. Ste
 | 22 | Bank/card gateway payments | One Uganda-supported gateway end to end, then each required gateway in its own substep; no stored card data or fabricated confirmations. |
 | 23 | Payment reconciliation | Confirmations, settlements, gateway refunds and disputes reconcile to sales and a known provider fixture. |
 | 24 | Gift cards | Issue/redeem/refund with auditable value and concurrent-spend protection, using the provider/legal approach settled in Step 01. |
-| 25 | Public storefront catalogue | A fresh anonymous buyer on another device sees only the intended shop's published stock, with expiry/out-of-stock rules; publishing edits propagate correctly. |
+| 25 | Public storefront catalogue (D71) | A fresh anonymous buyer on another device sees only the intended shop's published stock, with expiry/out-of-stock rules; publishing edits propagate correctly. |
 | 26 | Buyer checkout and order inbox | Server-priced cart/delivery, persisted order and merchant inbox roundtrip; no success without persistence, no overselling policy left undefined. |
 | 27 | Order fulfilment and delivery | Confirm/dispatch/track/deliver/cancel workflow reconciles reservations, stock, payment and customer notices. |
 | 28 | Storefront customisation | Shop identity, settings, custom links and domain behaviour work through a real buyer flow; domain purchase is an explicit dependency where needed. |

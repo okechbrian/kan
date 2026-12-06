@@ -88,8 +88,8 @@ const GROUPS = [
         icon: <Globe className="h-5 w-5" />,
         title: "Online store",
         description:
-          "Owner-only catalogue preview on this device; public storefronts and buyer checkout are coming soon.",
-        state: "soon" as const,
+          "Share a branch catalogue that updates as stock syncs. Buyer checkout is coming soon.",
+        state: "now" as const,
         href: "/onlineshop",
       },
       {

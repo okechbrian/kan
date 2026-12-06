@@ -310,6 +310,8 @@ model Storefront {
   slug        String   @unique
   title       String
   description String   @default("")
+  product_ids String[] @default([])
+  revision    Int      @default(0)
   active      Boolean  @default(true)
   created_at  DateTime @default(now())
 

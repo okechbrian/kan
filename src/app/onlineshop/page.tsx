@@ -8,24 +8,24 @@ import { SiteHeader } from "../../components/site/SiteHeader";
 const HIGHLIGHTS = [
   {
     icon: <Globe className="h-5 w-5" />,
-    title: "Custom shop web address",
+    title: "Shareable catalogue link",
     description:
-      "Every shop gets a shareable storefront link with no separate hosting fee, available to buyers 24/7.",
-    state: "soon" as const,
+      "Publish selected products and share your branch link with buyers.",
+    state: "now" as const,
   },
   {
     icon: <PackageCheck className="h-5 w-5" />,
     title: "Synced with live inventory",
     description:
-      "Your online catalogue reads from your shop stock so counters and web orders share one source of truth.",
-    state: "soon" as const,
+      "The catalogue reads the branch's latest synced stock and list prices.",
+    state: "now" as const,
   },
   {
     icon: <ShieldOff className="h-5 w-5" />,
     title: "Auto-hides expired & out-of-stock",
     description:
       "Expired batches and unavailable items are automatically filtered out of your customer storefront.",
-    state: "soon" as const,
+    state: "now" as const,
   },
   {
     icon: <Share2 className="h-5 w-5" />,

@@ -1,153 +1,168 @@
 "use client";
 
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
-
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Copy, ExternalLink, Globe } from "lucide-react";
-import { db, type StoreOrderRecord } from "../../lib/db";
-import { slugifyShop } from "../../lib/store/catalogue";
+import { useCallback, useEffect, useState } from "react";
+import { ownerContext } from "../../lib/dashboard/access";
+import { getDeviceToken } from "../../lib/sync";
 import { ugx } from "../../lib/money";
-import { DataTable, StatCard } from "../ui";
-import { StatusBadge } from "../site/StatusBadge";
+
+type Publication = { slug: string; active: boolean; product_ids: string[]; revision: number };
+type Settings = {
+  shopName: string;
+  publication: Publication | null;
+  products: { id: string; name: string; unit: string; selling_price: number }[];
+  moreProducts: boolean;
+};
+
+async function storeRequest<T>(query: string, options?: RequestInit): Promise<T> {
+  const response = await fetch("/api/platform/storefront" + query, {
+    cache: "no-store", signal: AbortSignal.timeout(50000), ...options,
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(String(data.error ?? "Storefront request failed").replaceAll("_", " "));
+  return data;
+}
 
 export function StorePanel() {
-  const [slug, setSlug] = useState("demo-duuka");
-  const [publishedCount, setPublishedCount] = useState(0);
-  const [hiddenCount, setHiddenCount] = useState(0);
-  const [orders, setOrders] = useState<StoreOrderRecord[]>([]);
-  const [copied, setCopied] = useState(false);
+  const [data, setData] = useState<Settings | null>(null);
+  const [shopId, setShopId] = useState("");
+  const [publication, setPublication] = useState<Publication | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState("");
+  const [pin, setPin] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState("");
 
-  async function load() {
-    const [shops, products, orderRows] = await Promise.all([
-      ownerRows(db.shops),
-      ownerRows(db.products),
-      ownerRows(db.store_orders),
-    ]);
-    if (shops[0]?.name) {
-      setSlug(slugifyShop(shops[0].name));
+  const load = useCallback(async (query: string, reset: boolean) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const actor = await ownerContext();
+      if (!getDeviceToken()) throw new Error("Pair this till before managing its public catalogue.");
+      const result = await storeRequest<Settings>("?" + new URLSearchParams({ shop: actor.shopId, q: query }));
+      setData(result);
+      setShopId(actor.shopId);
+      if (reset || actor.shopId !== shopId) {
+        setPublication(result.publication);
+        setSelected(new Set(result.publication?.product_ids));
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not load the catalogue.");
+    } finally {
+      setBusy(false);
     }
-    const pub = products.filter((p) => p.active && (p.published_online ?? true)).length;
-    setPublishedCount(pub);
-    setHiddenCount(products.length - pub);
-    setOrders(orderRows.sort((a, b) => b.created_at.localeCompare(a.created_at)));
+  }, [shopId]);
+
+  useEffect(() => { if (!shopId) void load("", true); }, [load, shopId]);
+
+  async function save(active: boolean) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const actor = await ownerContext(shopId);
+      const device = getDeviceToken();
+      if (!device) throw new Error("Pair this till first.");
+      const result = await storeRequest<Publication>("", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + device },
+        body: JSON.stringify({
+          shopId, active, productIds: Array.from(selected), revision: publication?.revision ?? 0,
+          actor: { id: actor.userId, pin },
+        }),
+      });
+      setPublication(result);
+      setSelected(new Set(result.product_ids));
+      setMessage(active ? "Catalogue published. Your buyer link is ready." : "Catalogue taken offline.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save the catalogue.");
+    } finally {
+      setPin("");
+      setBusy(false);
+    }
   }
 
-  useEffect(() => {
-    void load();
-  }, []);
-
-  async function updateOrderStatus(id: string, status: StoreOrderRecord["status"]) {
-    await ownerContext();
-    await db.store_orders.update(id, { status });
-    await load();
-  }
-
-  function copyLink() {
-    const url = `${window.location.origin}/shop/${slug}`;
-    void navigator.clipboard?.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
+  const buyerPath = publication?.active ? "/shop/" + publication.slug : "";
+  const canSave = !busy && /^\d{4,6}$/.test(pin);
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight text-navy">Online store</h1>
-            <StatusBadge state="soon" />
-          </div>
-          <p className="mt-1 text-sm text-navy/65">
-            Local storefront preview only. Customers cannot place orders from a shared link yet.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={copyLink} className="btn-secondary gap-1.5 text-xs">
-            <Copy className="h-4 w-4" aria-hidden="true" />
-            {copied ? "Copied link" : "Copy preview link"}
-          </button>
-          <Link href={`/shop/${slug}`} className="btn-primary gap-1.5 text-xs">
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            Open storefront
-          </Link>
-        </div>
+      <header>
+        <h1 className="text-3xl font-bold text-navy">Online store</h1>
+        <p className="mt-2 text-sm text-navy/75">
+          Choose which products buyers can browse. The link shows available stock from this branch after the till syncs.
+        </p>
       </header>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="Published items"
-          value={String(publishedCount)}
-          icon={<Globe className="h-4 w-4" />}
-        />
-        <StatCard label="Hidden items" value={String(hiddenCount)} />
-        <StatCard label="Online orders" value={String(orders.length)} />
-      </div>
-
-      <DataTable
-        rows={orders}
-        rowKey={(o) => o.id}
-        emptyMessage="No online orders in the inbox yet. Live online ordering is coming soon."
-        columns={[
-          {
-            key: "customer",
-            header: "Buyer",
-            render: (o) => (
-              <div>
-                <p className="font-bold text-navy">{o.customer_name}</p>
-                <p className="text-xs text-navy/60">
-                  {o.customer_phone} · {o.delivery_band}
-                </p>
+      {message && <p className="card break-words p-4 text-sm" role="status">{message}</p>}
+      <button type="button" className="btn-secondary min-h-[44px]" disabled={busy} onClick={() => void load(search, true)}>
+        Reload published settings
+      </button>
+      {data && (
+        <>
+          <section className="card space-y-3 p-4">
+            <h2 className="break-words text-xl font-bold text-navy">{data.shopName}</h2>
+            <p className="text-sm">{buyerPath ? "Catalogue is public" : "Catalogue is offline"}</p>
+            {buyerPath && (
+              <div className="flex flex-wrap gap-3">
+                <Link href={buyerPath} target="_blank" rel="noopener" className="btn-secondary min-h-[44px]">
+                  Open buyer catalogue
+                </Link>
+                <button type="button" className="btn-secondary min-h-[44px]" onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(window.location.origin + buyerPath);
+                    setMessage("Buyer link copied.");
+                  } catch { setMessage("Open the buyer catalogue and copy its address."); }
+                }}>Copy buyer link</button>
               </div>
-            ),
-          },
-          {
-            key: "total",
-            header: "Total",
-            align: "right",
-            numeric: true,
-            render: (o) => ugx(o.total),
-          },
-          {
-            key: "status",
-            header: "Status",
-            render: (o) => (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full bg-teal-soft px-2.5 py-0.5 text-[11px] font-bold uppercase text-navy">
-                  {o.status}
-                </span>
-                {o.status === "pending" ? (
-                  <button
-                    type="button"
-                    onClick={() => void updateOrderStatus(o.id, "confirmed")}
-                    className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-teal-soft"
-                  >
-                    Confirm
-                  </button>
-                ) : null}
-                {o.status === "confirmed" ? (
-                  <button
-                    type="button"
-                    onClick={() => void updateOrderStatus(o.id, "dispatched")}
-                    className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-teal-soft"
-                  >
-                    Dispatch
-                  </button>
-                ) : null}
-                {o.status === "dispatched" ? (
-                  <button
-                    type="button"
-                    onClick={() => void updateOrderStatus(o.id, "delivered")}
-                    className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-teal-soft"
-                  >
-                    Delivered
-                  </button>
-                ) : null}
-              </div>
-            ),
-          },
-        ]}
-      />
+            )}
+          </section>
+          <section className="space-y-4">
+            <h2 className="text-xl font-bold text-navy">Products to publish</h2>
+            <form className="flex flex-wrap items-end gap-2" onSubmit={event => {
+              event.preventDefault();
+              void load(search, false);
+            }}>
+              <label className="min-w-0 flex-1 text-sm font-bold">
+                Search product names
+                <input className="input mt-1 min-h-[44px] w-full" value={search} maxLength={120}
+                  onChange={event => setSearch(event.target.value)} disabled={busy} />
+              </label>
+              <button className="btn-secondary min-h-[44px]" disabled={busy}>Search</button>
+            </form>
+            <p className="text-sm">{selected.size} selected</p>
+            {data.moreProducts && <p className="text-sm">Showing 100 products. Search to find more.</p>}
+            {!data.products.length && <p className="text-sm">No matching products. Add and sync products from the till, or search for another name.</p>}
+            <ul className="divide-y divide-navy/10">
+              {data.products.map(product => (
+                <li key={product.id}>
+                  <label className="flex min-h-[44px] items-center gap-3 py-2">
+                    <input type="checkbox" className="h-5 w-5 shrink-0" checked={selected.has(product.id)}
+                      disabled={busy} onChange={event => {
+                        const next = new Set(selected);
+                        if (event.target.checked) next.add(product.id);
+                        else next.delete(product.id);
+                        setSelected(next);
+                      }} />
+                    <span className="min-w-0 break-words text-sm">
+                      <strong>{product.name}</strong> · {ugx(product.selling_price)} per {product.unit}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+            <label className="block max-w-xs text-sm font-bold">
+              Current owner PIN
+              <input className="input mt-1 min-h-[44px] w-full" type="password" inputMode="numeric"
+                autoComplete="off" maxLength={6} value={pin} disabled={busy} onChange={event => setPin(event.target.value)} />
+            </label>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className="btn-primary min-h-[44px]" disabled={!canSave || !selected.size}
+                onClick={() => void save(true)}>{buyerPath ? "Update public catalogue" : "Publish catalogue"}</button>
+              {buyerPath && <button type="button" className="btn-secondary min-h-[44px]" disabled={!canSave}
+                onClick={() => void save(false)}>Take catalogue offline</button>}
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }
