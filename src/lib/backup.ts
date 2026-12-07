@@ -86,7 +86,9 @@ export function validateBackup(input: unknown): BackupData {
   for (const sale of data.sales) {
     if(sale.held_order_id||sale.id.startsWith('held:')){if(typeof sale.held_order_id!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(sale.held_order_id)||sale.id!=='held:'+sale.held_order_id)throw new Error('Invalid held sale origin in backup');}
     const items=lines.get(sale.id) ?? [], payments=tenders.get(sale.id) ?? [];
-    const total=items.reduce((sum,row) => sum+row.line_total,0), paid=payments.reduce((sum,row) => sum+row.amount,0);
+    const fee=sale.delivery_fee ?? 0;
+    if(!Number.isSafeInteger(fee)||fee<0||(fee>0&&!/^online:[a-f0-9]{32}$/.test(sale.id)))throw new Error("Invalid delivery fee in backup");
+    const total=items.reduce((sum,row) => sum+row.line_total,0)+fee, paid=payments.reduce((sum,row) => sum+row.amount,0);
     if (!items.length || !Number.isSafeInteger(total) || total !== sale.total || paid !== sale.total || items.some(row => row.qty <= 0 || row.line_total !== row.qty*row.unit_price) || payments.some(row => row.amount < 0 || (row.method === "credit" && !sale.customer_id))) throw new Error("Backup sale does not balance");
   }
   const returnedQuantities = new Map<string,number>();

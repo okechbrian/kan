@@ -23,9 +23,13 @@ export function currentHeldQuote(lines:(HeldLine&{unit?:string})[],products:{id:
 export function checkedHeldTenders(tenders:HeldTender[],total:number,customerId:string|null){let sum=0;const rows=tenders.map(t=>{const amount=pricingMoney(t.amount),gross=t.method==='cash'?pricingMoney(t.amountTendered??amount):amount;if(amount<=0||gross<amount)throw new Error("Payment must cover its applied amount");sum+=amount;return {method:t.method,amount,amount_tendered:gross,change:gross-amount};});if(!Number.isSafeInteger(sum)||sum!==total)throw new Error("Payments must equal the reviewed total");if(rows.some(t=>t.method==='credit')&&!customerId)throw new Error("Credit sale requires a customer");return rows;}
 export type HeldSaleSlice={productId:string;qty:number;unitPrice:number;pricing:string;batchId:string|null;cost:number};
 export function heldSaleMutations(input:{heldId:string;shopId:string;shiftId:string;userId:string;customerId:string|null;lines:HeldSaleSlice[];tenders:HeldTender[];when:string;note:string}){
- const {heldId,shopId,shiftId,userId,customerId,lines,tenders,when,note}=input,saleId='held:'+heldId,total=heldTotal(lines),payments=checkedHeldTenders(tenders,total,customerId),rows:any[]=[];
+ const total=heldTotal(input.lines);
+ return orderSaleMutations({...input,saleId:'held:'+input.heldId,total,deliveryFee:0,payments:checkedHeldTenders(input.tenders,total,input.customerId)});
+}
+export function orderSaleMutations(input:{saleId:string;heldId?:string;shopId:string;shiftId:string;userId:string;customerId:string|null;lines:HeldSaleSlice[];payments:ReturnType<typeof checkedHeldTenders>;total:number;deliveryFee:number;when:string;note:string}){
+ const {heldId,shopId,shiftId,userId,customerId,lines,payments,when,note,saleId,total,deliveryFee}=input,rows:any[]=[];
  const add=(table:string,id:string,payload:any)=>rows.push({id:table+':'+id,table,row_id:id,op:'insert',payload});
- add('sales',saleId,{shop_id:shopId,shift_id:shiftId,user_id:userId,customer_id:customerId,created_at:when,status:'completed',void_reason:'',total,note,held_order_id:heldId});
+ add('sales',saleId,{shop_id:shopId,shift_id:shiftId,user_id:userId,customer_id:customerId,created_at:when,status:'completed',void_reason:'',total,note,...(heldId?{held_order_id:heldId}:{delivery_fee:deliveryFee})});
  lines.forEach((l,i)=>{add('sale_lines',saleId+':line:'+i,{sale_id:saleId,product_id:l.productId,qty:l.qty,unit_price:l.unitPrice,line_total:l.qty*l.unitPrice,buying_price_snapshot:l.cost,batch_id:l.batchId,pricing:l.pricing});add('stock_movements',saleId+':stock:'+i,{shop_id:shopId,product_id:l.productId,batch_id:l.batchId,type:'sale',qty_delta:-l.qty,unit_cost:l.cost,reason:'',user_id:userId,created_at:when,ref_id:saleId});});
  payments.forEach((p,i)=>add('tenders',saleId+':tender:'+i,{sale_id:saleId,...p}));const credit=payments.filter(p=>p.method==='credit').reduce((n,p)=>n+p.amount,0);if(credit)add('deni_ledger',saleId+':credit',{shop_id:shopId,customer_id:customerId,type:'sale_credit',amount:credit,sale_id:saleId,user_id:userId,created_at:when,note:'Credit from held order'});
  return {saleId,total,rows};

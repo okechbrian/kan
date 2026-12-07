@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { CheckoutError, priceCheckout, type CheckoutRequest } from "../store/checkout";
 import { SYNC_TRANSACTION_OPTIONS } from "../server-sync";
@@ -7,6 +7,17 @@ import { branch, owner } from "./suppliers";
 import { PlatformError, type SessionContext } from "./service";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+const trackingProof = (hash: string) => digest("store-tracking:" + hash);
+const trackingPath = (id: string, hash: string) => "/shop/track/" + id + "/" + trackingProof(hash);
+
+export async function readOrderTracking(db: PrismaClient, id: string, proof: string) {
+  if (!/^[a-f0-9]{32}$/.test(id) || !/^[a-f0-9]{64}$/.test(proof)) return null;
+  const order = await db.storeOrder.findUnique({ where: { id }, select: {
+    checkout_hash: true, status: true, tracking_number: true, updated_at: true, shop: { select: { name: true } },
+  } });
+  if (!order?.checkout_hash || !timingSafeEqual(Buffer.from(proof, "hex"), Buffer.from(trackingProof(order.checkout_hash), "hex"))) return null;
+  return { status: order.status, tracking: order.tracking_number, updatedAt: order.updated_at, shopName: order.shop.name };
+}
 
 export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest) {
   const id = digest(request.slug + ":" + request.key).slice(0, 32);
@@ -19,7 +30,7 @@ export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest
         });
         if (previous) {
           if (previous.checkout_hash !== fingerprint) throw new CheckoutError("This request was already used for another cart.", 409);
-          return { orderId: id, subtotal: previous.subtotal, delivery: previous.delivery_fee, total: previous.total };
+          return { orderId: id, subtotal: previous.subtotal, delivery: previous.delivery_fee, total: previous.total, trackingPath: trackingPath(id, fingerprint) };
         }
         const store = await findPublishedStore(tx, request.slug);
         if (!store) throw new CheckoutError("This storefront is offline.", 404);
@@ -40,7 +51,7 @@ export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest
           subtotal: quote.subtotal, delivery_fee: quote.delivery, total: quote.total,
           items: { create: quote.items.map(item => ({ id: randomUUID(), ...item })) },
         } });
-        return { orderId: id, subtotal: quote.subtotal, delivery: quote.delivery, total: quote.total };
+        return { orderId: id, subtotal: quote.subtotal, delivery: quote.delivery, total: quote.total, trackingPath: trackingPath(id, fingerprint) };
       }, SYNC_TRANSACTION_OPTIONS);
     } catch (error) {
       const code = (error as { code?: string })?.code;
@@ -63,9 +74,22 @@ export async function readStoreOrders(db: PrismaClient, ctx: SessionContext, tok
       select: {
         id: true, created_at: true, customer_phone: true, delivery_band: true,
         subtotal: true, delivery_fee: true, total: true, status: true,
-        items: { select: { id: true, name: true, quantity: true, line_total: true }, orderBy: { id: "asc" } },
+        revision: true, tracking_number: true, checkout_hash: true,
+        sale: { select: { id: true, status: true } },
+        reservations: { select: { id: true, product_id: true, batch_id: true, quantity: true } },
+        items: { select: { id: true, product_id: true, name: true, quantity: true, line_total: true }, orderBy: { id: "asc" } },
       },
     });
-    return { orders: orders.slice(0, 25), next: orders.length > 25 ? orders[24].id : null };
+    const batchIds = orders.flatMap(order => order.reservations.flatMap(row => row.batch_id ? [row.batch_id] : []));
+    const batches = batchIds.length ? await tx.batch.findMany({ where: { shop_id: shopId, id: { in: batchIds } },
+      select: { id: true, batch_code: true, expiry_date: true, warehouse: { select: { name: true } } } }) : [];
+    const byBatch = new Map(batches.map(batch => [batch.id, batch]));
+    return { orders: orders.slice(0, 25).map(({ checkout_hash, reservations, ...order }) => ({
+      ...order, trackingPath: trackingPath(order.id, checkout_hash!),
+      reservations: reservations.map(({ batch_id, ...row }) => {
+        const batch = batch_id ? byBatch.get(batch_id) : null;
+        return { ...row, batchCode: batch?.batch_code ?? "", expiryDate: batch?.expiry_date?.toISOString().slice(0, 10), location: batch?.warehouse?.name };
+      }),
+    })), next: orders.length > 25 ? orders[24].id : null };
   }, SYNC_TRANSACTION_OPTIONS);
 }

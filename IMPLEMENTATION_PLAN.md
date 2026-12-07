@@ -5,7 +5,7 @@
 
 Read with: `KAN_SCOPE.md`, `LOCKED_PLAN.md`, `DECISIONS.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `AGENTS.md`.
 
-Builder agent: implement **one release at a time**. D72 authorizes Step 26 storefront checkout and order inbox ahead of Steps 21–24. MoMo, Resend and the seven real shop days remain pending. Step 13 is authorized by D63; Step 14 is authorized under D64; Step 15 is authorized under D65; Step 16 is authorized under D66; Step 16 is verified deployed at f7001ae; Step 17 is verified deployed at 22d1d4c (CI 46699243917, acceptance/pricing passed); Step 18 is verified deployed at 19da214. Step 19 is verified deployed at e5526f2. D70 authorizes Step 20. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
+Builder agent: implement **one release at a time**. D73 authorizes Step 27 order fulfilment and delivery tracking ahead of Steps 21–24. MoMo, Resend and the seven real shop days remain pending. Step 13 is authorized by D63; Step 14 is authorized under D64; Step 15 is authorized under D65; Step 16 is authorized under D66; Step 16 is verified deployed at f7001ae; Step 17 is verified deployed at 22d1d4c (CI 46699243917, acceptance/pricing passed); Step 18 is verified deployed at 19da214. Step 19 is verified deployed at e5526f2. D70 authorizes Step 20. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
 
 ---
 

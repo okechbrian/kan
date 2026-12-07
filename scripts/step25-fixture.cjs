@@ -25,7 +25,7 @@ async function main() {
     if (action === "create") {
       const ids = Object.fromEntries(
         ["run", "business", "shop", "otherShop", "account", "owner", "attendant", "item", "selectedLater",
-          "expired", "outOfStock", "unselected", "foreign", "device"].map(key => [key, randomUUID()]),
+          "expired", "outOfStock", "unselected", "foreign", "device", "shift"].map(key => [key, randomUUID()]),
       );
       const f = {
         ...ids, pin: String(randomInt(100000, 1000000)), attendantPin: String(randomInt(100000, 1000000)),
@@ -45,21 +45,23 @@ async function main() {
           { id: f.attendant, business_id: f.business, shop_id: f.shop, role: "attendant", name: "Fixture attendant", pin_hash: hash("duuka-v1:" + f.attendantPin) },
         ] });
         await tx.device.create({ data: { id: f.device, shop_id: f.shop, name: "Storefront test", token: f.token } });
+        await tx.shift.create({ data: { id: f.shift, shop_id: f.shop, user_id: f.owner, opening_float: 10000 } });
         for (const [id, shop_id, name] of [
           [f.item, f.shop, "Fixture ripe mango"], [f.selectedLater, f.shop, "Fixture beans"],
           [f.expired, f.shop, "Fixture expired milk"], [f.outOfStock, f.shop, "Fixture sold out flour"],
           [f.unselected, f.shop, "Fixture private product"], [f.foreign, f.otherShop, "Fixture other branch"],
         ]) {
           await tx.product.create({ data: {
-            id, shop_id, name, unit: "pc", selling_price: 2500, buying_price: 1017, expiry_tracked: id === f.expired,
+            id, shop_id, name, unit: "pc", selling_price: 2500, buying_price: 1017, expiry_tracked: id === f.expired || id === f.item,
           } });
           if (id === f.outOfStock) continue;
           const receipt = randomUUID();
           const at = new Date();
-          const batch_id = id === f.expired ? randomUUID() : null;
+          const batch_id = id === f.expired || id === f.item ? randomUUID() : null;
           if (batch_id) await tx.batch.create({ data: {
             id: batch_id, shop_id, product_id: id, quantity: 2, ledger_tracked: true,
-            expiry_date: new Date("2020-01-01T00:00:00Z"), receive_id: receipt, unit_cost: 1017, created_at: at,
+            expiry_date: id === f.expired ? new Date("2020-01-01T00:00:00Z") : new Date(Date.now() + 86400000 * 14),
+            batch_code: "Fixture lot", receive_id: receipt, unit_cost: 1017, created_at: at,
           } });
           await tx.stockMovement.create({ data: {
             id: randomUUID(), shop_id, product_id: id, qty_delta: 2, type: "receive", user_id: f.owner,
@@ -92,11 +94,28 @@ async function main() {
       console.info("One request persisted; stock, sales, deni and cash books unchanged");
       return;
     }
+    if (action === "verify-fulfilment-books") {
+      const sale = await db.sale.findFirst({ where: { shop_id: f.shop }, include: { sale_lines: true, tenders: true, store_order: true } });
+      const tillSales = await db.sale.count({ where: { shop_id: f.shop } });
+      const movements = await db.stockMovement.findMany({ where: { shop_id: f.shop, type: "sale" } });
+      const batch = movements[0]?.batch_id ? await db.batch.findUnique({ where: { id: movements[0].batch_id } }) : null;
+      if (!sale || tillSales !== 1 || sale.total !== 7500 || sale.delivery_fee !== 5000 || sale.shift_id !== f.shift ||
+          sale.store_order?.status !== "delivered" || sale.tenders.length !== 1 || sale.tenders[0].method !== "cash" ||
+          sale.tenders[0].amount !== 7500 || sale.sale_lines.length !== 1 || sale.sale_lines[0].unit_price !== 2500 ||
+          movements.length !== 1 || movements[0].qty_delta !== -1 || batch?.quantity !== 1 ||
+          await db.deniLedger.count({ where: { shop_id: f.shop } })) throw new Error("Fulfilment books did not reconcile");
+      console.info("One cash sale at the agreed price, delivery fee balanced, exact dated stock issued");
+      return;
+    }
     if (action !== "cleanup") throw new Error("Unknown fixture action");
     const scope = { shop_id: { in: [f.shop, f.otherShop] } };
     await db.$transaction(async tx => {
       await tx.storeOrder.deleteMany({ where: scope });
       await tx.storefront.deleteMany({ where: scope });
+      await tx.tender.deleteMany({ where: { sale: scope } });
+      await tx.saleLine.deleteMany({ where: { sale: scope } });
+      await tx.sale.deleteMany({ where: scope });
+      await tx.shift.deleteMany({ where: scope });
       await tx.stockMovement.deleteMany({ where: scope });
       await tx.batch.deleteMany({ where: scope });
       await tx.product.deleteMany({ where: scope });

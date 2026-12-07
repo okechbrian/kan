@@ -49,7 +49,7 @@ export function ReceiptModal({
   onClose: () => void;
 }) {
   const [ready,setReady]=useState(false);
-  const [details,setDetails]=useState<{logo?:string;note?:string;customer?:string}>({});
+  const [details,setDetails]=useState<{logo?:string;note?:string;customer?:string;deliveryFee?:number}>({});
   useEffect(()=>{
     let active=true;
     async function read(){
@@ -59,7 +59,7 @@ export function ReceiptModal({
       const sale=await db.sales.get(receipt.saleId);
       if(!session || !sale || sale.shop_id!==session.shopId || session.role==="attendant" && sale.user_id!==session.userId)return;
       const [shop,customer]=await Promise.all([db.shops.get(session.shopId),sale.customer_id?db.customers.get(sale.customer_id):undefined]);
-      if(active)setDetails({logo:validDocumentLogo(shop?.document_logo)?shop.document_logo:undefined,note:shop?.document_note,customer:customer?.shop_id===session.shopId?customer.name:undefined});
+      if(active)setDetails({logo:validDocumentLogo(shop?.document_logo)?shop.document_logo:undefined,note:shop?.document_note,customer:customer?.shop_id===session.shopId?customer.name:undefined,deliveryFee:sale.delivery_fee});
     }
     void read().catch(()=>{}).finally(()=>{if(active)setReady(true);});
     return ()=>{active=false;};
@@ -115,6 +115,9 @@ export function ReceiptModal({
         </div>
 
         <div className="border-t border-dashed border-black/40 pt-2.5">
+          {!!details.deliveryFee && <div className="mb-1 flex items-center justify-between text-sm">
+            <span>Delivery fee</span><span>{ugx(details.deliveryFee)}</span>
+          </div>}
           <div className="flex items-center justify-between text-sm font-bold">
             <span>TOTAL</span>
             <span className="ugx-amount">{ugx(receipt.total)}</span>

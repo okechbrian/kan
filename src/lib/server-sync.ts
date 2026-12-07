@@ -21,7 +21,7 @@ export const DELEGATES: Record<string, string> = {
   deni_ledger: "deniLedger", cash_movements: "cashMovement",
   expenses: "expense", warehouses: "warehouse", batches: "batch",
 };
-type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor; authorizedHeldSaleId?: string; authorizedReturnId?: string };
+type Identity = { shopId: string; businessId: string; deviceId?: string; actor?: TillActor; authorizedHeldSaleId?: string; authorizedReturnId?: string; authorizedOnlineSaleId?: string };
 type Tx = Prisma.TransactionClient;
 // Prisma's generated delegate union has incompatible method overloads; validate at the protocol boundary.
 function model(tx: Tx, table: string): any { return (tx as any)[DELEGATES[table]]; }
@@ -202,6 +202,8 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
     const heldSaleRef=m.table==='sales'?m.row_id:['sale_lines','tenders','deni_ledger'].includes(m.table)?m.payload.sale_id:m.table==='stock_movements'?m.payload.ref_id:null;
     const heldPosting=m.table==='sales'&&m.op!=='void'||['sale_lines','tenders'].includes(m.table)||m.table==='stock_movements'&&m.payload.type==='sale'||m.table==='deni_ledger'&&m.payload.type==='sale_credit';
     if(heldPosting&&typeof heldSaleRef==='string'&&heldSaleRef.startsWith('held:')&&identity.authorizedHeldSaleId!==heldSaleRef)throw new SyncError('Held orders are completed through the shared checkout service',403);
+    if(heldPosting&&typeof heldSaleRef==='string'&&heldSaleRef.startsWith('online:')&&identity.authorizedOnlineSaleId!==heldSaleRef)throw new SyncError('Online orders are completed through the fulfilment service',403);
+    if(m.table==='sales'&&m.op!=='void'&&m.payload.delivery_fee!==undefined&&m.payload.delivery_fee!==0&&identity.authorizedOnlineSaleId!==m.row_id)throw new SyncError('Delivery fees are server-authoritative',403);
     if(m.table==='sales'&&m.op!=='void'&&m.payload.held_order_id&&(identity.authorizedHeldSaleId!==m.row_id||m.row_id!=='held:'+m.payload.held_order_id))throw new SyncError('Held sale origin is server-authoritative',403);
     ids.add(m.id);
     assertActor(m.table, m.payload, identity.actor);
@@ -323,7 +325,7 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
   if (changedSales.length !== saleIds.size) throw new SyncError("Sale not found", 409);
   for (const sale of changedSales) {
     const id = sale.id;
-    if (!sale || sale.shop_id !== identity.shopId || !sale.sale_lines.length || sale.tenders.reduce((sum, t) => sum + t.amount, 0) !== sale.total || sale.sale_lines.reduce((sum, l) => sum + l.line_total, 0) !== sale.total || (sale.tenders.some((t) => t.method === "credit") && !sale.customer_id)) throw new SyncError("Sale does not balance", 409);
+    if (!sale || sale.shop_id !== identity.shopId || !sale.sale_lines.length || sale.tenders.reduce((sum, t) => sum + t.amount, 0) !== sale.total || sale.sale_lines.reduce((sum, l) => sum + l.line_total, 0) + (sale.delivery_fee ?? 0) !== sale.total || (sale.tenders.some((t) => t.method === "credit") && !sale.customer_id)) throw new SyncError("Sale does not balance", 409);
     for(const line of sale.sale_lines)if(newPricingLines.has(line.id)){try{await validatePricingLine(tx,identity.businessId,identity.shopId,sale,line);}catch(error){throw new SyncError(error instanceof Error?error.message:"Invalid pricing",409);}}
     if (identity.actor.role !== "owner") {
       const movements = await tx.stockMovement.findMany({ where: { shop_id: identity.shopId, type: "sale", ref_id: id } });

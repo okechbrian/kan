@@ -8,6 +8,7 @@ export type CustomerDocument = {
   lines:{name:string;qty:number;unitPrice:number}[];
   tenders?:{method:string;amount:number}[];
   total:number;
+  deliveryFee?:number;
   customer?:string;
   note?:string;
   logo?:string;
@@ -25,8 +26,10 @@ export function documentNote(note:unknown): note is string {
 const labels:Record<string,string>={cash:"Cash",credit:"Credit (deni)",mtn_momo:"MTN MoMo",airtel_money:"Airtel Money"};
 export function documentText(doc:CustomerDocument) {
   const whole=(n:number)=>Number.isSafeInteger(n)&&n>=0;
+  const fee=doc.deliveryFee??0;
   if (!whole(doc.total) || !doc.lines.length || doc.lines.some(l=>!whole(l.unitPrice)||!whole(l.qty)||l.qty===0) ||
-      doc.lines.reduce((sum,l)=>sum+l.qty*l.unitPrice,0)!==doc.total) throw new Error("Original document lines do not balance");
+      !whole(fee) || (doc.kind==="invoice" && fee!==0) ||
+      doc.lines.reduce((sum,l)=>sum+l.qty*l.unitPrice,0)+fee!==doc.total) throw new Error("Original document lines do not balance");
   if (doc.kind==="receipt" && (!doc.tenders || doc.tenders.some(t=>!whole(t.amount)) ||
       doc.tenders.reduce((sum,t)=>sum+t.amount,0)!==doc.total)) throw new Error("Original receipt tenders do not balance");
   const date=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Kampala",dateStyle:"medium",timeStyle:"short"}).format(new Date(doc.date));
@@ -38,6 +41,7 @@ export function documentText(doc:CustomerDocument) {
     doc.status==="voided"?"VOIDED":doc.status==="cancelled"?"CANCELLED":undefined,
     doc.customer?"Customer: "+doc.customer:undefined,
     ...doc.lines.map(l=>l.name+" × "+l.qty+" @ "+ugx(l.unitPrice)+" = "+ugx(l.qty*l.unitPrice)),
+    fee?"Delivery fee: "+ugx(fee):undefined,
     (doc.kind==="invoice"?"Quoted total: ":"Total: ")+ugx(doc.total),
     ...(doc.kind==="receipt"?(doc.tenders??[]).map(t=>(labels[t.method]??t.method)+": "+ugx(t.amount)):["Quote only. No goods issued, payment received or debt posted."]),
     doc.note,

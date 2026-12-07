@@ -108,9 +108,9 @@ export function findPublishedStore(tx: Prisma.TransactionClient, slug: string) {
     });
 }
 
-export async function readStoreProducts(tx: Prisma.TransactionClient, shop_id: string, ids: string[]) {
+export async function readStoreProducts(tx: Prisma.TransactionClient, shop_id: string, ids: string[], exceptOrder?: string) {
     const product_id = { in: ids };
-    const [products, totals, lots] = await Promise.all([
+    const [products, totals, lots, reserved] = await Promise.all([
       tx.product.findMany({
         where: { shop_id, active: true, id: product_id },
         select: { id: true, name: true, unit: true, variant_label: true, selling_price: true, expiry_tracked: true },
@@ -123,8 +123,13 @@ export async function readStoreProducts(tx: Prisma.TransactionClient, shop_id: s
         where: { shop_id, product_id, quantity: { gt: 0 }, expiry_date: { not: null } },
         select: { product_id: true, quantity: true, expiry_date: true, ledger_tracked: true },
       }),
+      tx.storeReservation.groupBy({
+        by: ["product_id"], where: { product_id, order: { shop_id, status: { in: ["confirmed", "preparing", "in_transit"] },
+          ...(exceptOrder ? { id: { not: exceptOrder } } : {}) } }, _sum: { quantity: true },
+      }),
     ]);
     const stock = new Map(totals.map(total => [total.product_id, total._sum.qty_delta ?? 0]));
+    const held = new Map(reserved.map(row => [row.product_id, row._sum.quantity ?? 0]));
     const lotsByProduct = new Map<string, typeof lots>();
     for (const lot of lots) {
       const existing = lotsByProduct.get(lot.product_id);
@@ -134,6 +139,7 @@ export async function readStoreProducts(tx: Prisma.TransactionClient, shop_id: s
     const at = new Date();
     return products.map(product => ({
       id: product.id, name: product.name, unit: product.unit, variant: product.variant_label, price: product.selling_price,
-      available: publicStockQuantity(stock.get(product.id) ?? 0, product.expiry_tracked, lotsByProduct.get(product.id) ?? [], at),
+      available: Math.max(0, publicStockQuantity(stock.get(product.id) ?? 0, product.expiry_tracked,
+        lotsByProduct.get(product.id) ?? [], at) - (held.get(product.id) ?? 0)),
     }));
 }

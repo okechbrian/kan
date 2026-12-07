@@ -117,6 +117,7 @@ export interface Shift {
 
 export interface Sale {
   held_order_id?: string | null;
+  delivery_fee?: number;
   id: string;
   shop_id: string;
   shift_id: string;

@@ -79,7 +79,7 @@ Smart cash register (15.6" touch, Intel i3, Windows 11 Pro, 8GB/128GB; NGN 386kâ
 
 **Net new:** public marketing site, dashboard shell, real auth & RBAC, subscriptions/quotas, notifications, catalogue depth (barcode/expiry/batches/brands), warehouses & transfers, purchasing/suppliers, payment gateways, online storefront + cart/checkout, marketplace + merchant directory, CRM/loyalty/reviews, bookings, charts, AI agent, native/desktop clients, hardware integrations, legal/support/ops.
 
-**Repository baseline above is historical. Current state:** versioned Next.js/Prisma/Dexie app with public pages, local dashboard tools, auth routes and sync. D51 audit safeguards remain active. The public storefront accepts unpaid order requests for merchant review. Order fulfilment and automated payments remain later steps.
+**Repository baseline above is historical. Current state:** versioned Next.js/Prisma/Dexie app with public pages, local dashboard tools, auth routes and sync. D51 audit safeguards remain active. The public storefront accepts unpaid order requests for merchant review. Owners can reserve, dispatch, track, cancel and settle whole shipments in cash. Automated payments remain a later step.
 
 ---
 

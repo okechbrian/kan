@@ -331,14 +331,31 @@ model StoreOrder {
   total          Int
   status         String    @default("pending")
   checkout_hash  String?
+  revision       Int       @default(0)
+  tracking_number String   @default("")
+  sale_id        String?   @unique
   created_at     DateTime  @default(now())
   updated_at     DateTime  @updatedAt
 
   shop  Shop            @relation(fields: [shop_id], references: [id])
   items StoreOrderItem[]
+  reservations StoreReservation[]
+  sale Sale? @relation(fields: [sale_id], references: [id])
 
   @@index([shop_id, created_at])
   @@index([status])
+}
+
+model StoreReservation {
+  id         String @id
+  order_id   String
+  product_id String
+  batch_id   String?
+  quantity   Int
+  order StoreOrder @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@index([order_id])
+  @@index([product_id])
 }
 
 model StoreOrderItem {
@@ -431,6 +448,7 @@ model Sale {
   status      String   @default("completed") // "completed" | "voided"
   void_reason String   @default("")
   total       Int
+  delivery_fee Int @default(0)
   note        String   @default("")
   held_order_id String? @unique
   held_order HeldOrder? @relation(fields: [held_order_id], references: [id], onDelete: Restrict, onUpdate: NoAction)
@@ -441,6 +459,7 @@ model Sale {
   customer    Customer? @relation(fields: [customer_id], references: [id])
   sale_lines  SaleLine[]
   tenders     Tender[]
+  store_order StoreOrder?
 
   @@index([shop_id])
   @@index([shift_id])
