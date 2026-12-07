@@ -56,7 +56,7 @@ export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest
         const quote = priceCheckout(request, await readStoreProducts(tx, store.shop_id, ids));
         await tx.storeOrder.create({ data: {
           id, shop_id: store.shop_id, slug: request.slug, checkout_hash: fingerprint,
-          review_key_hash: reviewHash,
+          review_key_hash: reviewHash, checkout_source: request.source,
           customer_phone: request.phone, delivery_band: request.band,
           subtotal: quote.subtotal, delivery_fee: quote.delivery, total: quote.total,
           items: { create: quote.items.map(item => ({ id: randomUUID(), ...item })) },
@@ -84,7 +84,7 @@ export async function readStoreOrders(db: PrismaClient, ctx: SessionContext, tok
       select: {
         id: true, created_at: true, customer_phone: true, delivery_band: true,
         subtotal: true, delivery_fee: true, total: true, status: true,
-        revision: true, tracking_number: true, checkout_hash: true,
+        revision: true, tracking_number: true, checkout_hash: true, checkout_source: true,
         sale: { select: { id: true, status: true } },
         reservations: { select: { id: true, product_id: true, batch_id: true, quantity: true } },
         items: { select: { id: true, product_id: true, name: true, quantity: true, line_total: true }, orderBy: { id: "asc" } },

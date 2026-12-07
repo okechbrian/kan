@@ -345,6 +345,7 @@ model StoreOrder {
   status         String    @default("pending")
   checkout_hash  String?
   review_key_hash String?
+  checkout_source String?
   revision       Int       @default(0)
   tracking_number String   @default("")
   sale_id        String?   @unique

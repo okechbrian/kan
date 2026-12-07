@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { buildShareLink, buildSocialPost } from "../src/lib/channels/social";
+import { buildShareLink, buildSocialPost, sharedStorePath, sharedStoreSource } from "../src/lib/channels/social";
+import { parseCheckout } from "../src/lib/store/checkout";
+import { DELIVERY_BANDS } from "../src/lib/store/cart";
 import { syncPlan, unifiedOrders } from "../src/lib/channels/marketplace";
 import { searchMerchants, merchantHref, type DirectoryMerchant } from "../src/lib/channels/directory";
 import type { PublicListing } from "../src/lib/store/catalogue";
@@ -16,6 +18,26 @@ const merchants: DirectoryMerchant[] = [
 ];
 
 describe("Kan R6 — social store", () => {
+  it("round trips share links and labels only resolved product links", () => {
+    const product = new URL(sharedStorePath("branch", "item:one"), "https://shop.example");
+    expect(product.pathname).toBe("/shop/branch");
+    expect(product.searchParams.get("product")).toBe("item:one");
+    expect(sharedStoreSource(product.searchParams.get("via"), "item:one", true)).toBe("shared_product");
+    expect(sharedStoreSource("share", "item:one", false)).toBeUndefined();
+    expect(sharedStoreSource("share", undefined, false)).toBe("shared_catalogue");
+    expect(sharedStoreSource(undefined, "item:one", true)).toBeUndefined();
+  });
+
+  it("preserves the original checkout fingerprint inputs and validates the optional share label", () => {
+    const request = {
+      slug: "branch", key: "11111111-1111-1111-1111-111111111111", phone: "+256791149592",
+      band: DELIVERY_BANDS[0].name, lines: [{ productId: "item:one", quantity: 1, expectedPrice: 500 }],
+    };
+    expect(JSON.stringify(parseCheckout(request))).toBe(JSON.stringify(request));
+    expect(parseCheckout({ ...request, source: "shared_catalogue" }).source).toBe("shared_catalogue");
+    expect(() => parseCheckout({ ...request, source: "facebook" })).toThrow("Invalid order source");
+  });
+
   it("builds share links without leaking a fake backend", () => {
     const base = "https://kan-sme.vercel.app/";
     expect(buildShareLink("demo-duuka", base, "link")).toBe(

@@ -4,11 +4,16 @@ import { getServerDb } from "../../../lib/server-db";
 import { readPublicStorefront } from "../../../lib/platform/storefront";
 import { CheckoutCart } from "../../../components/store/CheckoutCart";
 import { STORE_ACCENTS, isStoreAccent } from "../../../lib/store/branding";
+import { sharedStorePath, sharedStoreSource } from "../../../lib/channels/social";
+import { ShareStoreLink } from "../../../components/store/ShareStoreLink";
 
 export const metadata = { title: "Storefront" };
 export const dynamic = "force-dynamic";
 
-export default async function StorefrontPage({ params }: { params: { slug: string } }) {
+export default async function StorefrontPage({ params, searchParams }: {
+  params: { slug: string };
+  searchParams: { via?: string | string[]; product?: string | string[] };
+}) {
   const db = getServerDb();
   const demo = params.slug === "demo-duuka";
   const store = demo
@@ -16,6 +21,10 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
     : db && await readPublicStorefront(db, params.slug);
   if (!store) notFound();
   const accent = STORE_ACCENTS[isStoreAccent(store.accent) ? store.accent : "kan"];
+  const requested = searchParams.product;
+  const featured = store.products.find(product => product.id === requested);
+  const products = featured ? [featured, ...store.products.filter(product => product.id !== featured.id)] : store.products;
+  const source = Array.isArray(requested) ? undefined : sharedStoreSource(searchParams.via, requested, !!featured);
 
   return (
     <div className="min-h-screen bg-cream">
@@ -33,8 +42,10 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
         <p className="mb-6 text-sm text-navy/75">
           {demo ? "Open a shop's shared link to see its available products." : "Add products to your cart and send an order request to the shop."}
         </p>
-        {store.products.length ? (
-          <CheckoutCart slug={store.canonicalSlug} products={store.products} />
+        {!demo && <div className="mb-4"><ShareStoreLink path={sharedStorePath(store.canonicalSlug)} label="Copy catalogue link" /></div>}
+        {requested !== undefined && !featured && <p className="mb-4 text-sm" role="status">The shared product is currently unavailable.</p>}
+        {products.length ? (
+          <CheckoutCart slug={store.canonicalSlug} products={products} source={source} />
         ) : <p className="card p-4 text-navy">There are no products available to browse right now.</p>}
         {!!store.reviews.length && <section className="mt-8 space-y-3">
           <h2 className="text-xl font-bold text-navy">Recent verified reviews</h2>

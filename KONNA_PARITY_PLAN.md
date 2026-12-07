@@ -48,7 +48,7 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K27 / 27 | Delivery lifecycle / S,H | `src/lib/platform/store-fulfilment.ts` | Owner cash settlement, exact reservations and private tracking | Delivery/cancel reconcile stock and payment |
 | K28 / 28 | Store customization / O | StorePanel and storefront aliases | Public branding and custom links. Custom domain activation requires ownership and DNS | Published edits visible from another device |
 | K29 / 29 | Reviews / S | `src/lib/platform/store-reviews.ts` | Private buyer proof, one feedback record per delivered order, publication consent and owner moderation | Buyer review is scoped; unrelated order denied |
-| K30 / 30 | Social selling / O,H | `src/lib/channels/social.ts`; partial | Working buyer links and real channel orders | Shared product resolves and order attribution persists |
+| K30 / 30 | Social selling / O,H | `src/lib/channels/social.ts`, public storefront and branch inbox | K30.01 catalogue links, K30.02 product links, K30.03 order attribution. Provider-specific integrations are separate substeps. | Shared product resolves and order attribution persists |
 | K31 / 31 | Marketplace connectors / H | `src/lib/channels/marketplace.ts`; partial | Agreed connector credentials and actual sync | Edit/order/retry roundtrip without duplicates |
 | K32 / 32 | Merchant discovery / H | `src/lib/channels/directory.ts`; partial | Real cross-device published directory | Category/town search returns authorized public shops |
 | K33 / 33 | CRM/history/privacy / S,H | CustomersPanel, `src/lib/till.ts`; partial | Unified counter/store/service history and rights | Known customer balance and histories agree |

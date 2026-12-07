@@ -21,6 +21,7 @@ type StoreOrder = {
   revision: number;
   tracking_number: string;
   trackingPath: string;
+  checkout_source: string | null;
   sale: { id: string; status: string } | null;
   reservations: { id: string; product_id: string; quantity: number; batchCode: string; expiryDate?: string; location?: string }[];
   items: { id: string; product_id: string; name: string; quantity: number; line_total: number }[];
@@ -184,6 +185,8 @@ export function StoreOrderInbox({ shopId }: { shopId: string }) {
     {inbox?.orders.map(order => <details className="card px-4" key={order.id}>
       <summary className="min-h-[44px] cursor-pointer py-3 font-bold">
         {ugx(order.total)} · {new Date(order.created_at).toLocaleString("en-UG", { timeZone: "Africa/Kampala" })} · {ORDER_LABELS[order.status]}
+        {order.checkout_source === "shared_product" && " · Shared product link"}
+        {order.checkout_source === "shared_catalogue" && " · Shared catalogue link"}
       </summary>
       <div className="space-y-2 pb-4 text-sm">
         <p className="break-all">Reference {order.id}</p>

@@ -1,5 +1,19 @@
 import type { PublicListing } from "../store/catalogue";
 
+export type SharedStoreSource = "shared_catalogue" | "shared_product";
+
+export function sharedStorePath(slug: string, productId?: string) {
+  const query = new URLSearchParams({ via: "share" });
+  if (productId) query.set("product", productId);
+  return "/shop/" + encodeURIComponent(slug) + "?" + query;
+}
+
+export function sharedStoreSource(via: unknown, productId: string | undefined, available: boolean): SharedStoreSource | undefined {
+  if (via !== "share") return undefined;
+  if (!productId) return "shared_catalogue";
+  return available ? "shared_product" : undefined;
+}
+
 export type SocialPost = {
   id: string;
   caption: string;

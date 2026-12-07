@@ -10,6 +10,8 @@ import { StoreOrderInbox } from "./StoreOrderInbox";
 import { StoreReviewsPanel } from "./StoreReviewsPanel";
 import { DEFAULT_STORE_BRANDING, STORE_ACCENTS, isStoreAccent, type StoreBranding } from "../../lib/store/branding";
 import { validDocumentLogo } from "../../lib/commerce/customer-document";
+import { sharedStorePath } from "../../lib/channels/social";
+import { ShareStoreLink } from "../store/ShareStoreLink";
 
 type Publication = StoreBranding & { slug: string; active: boolean; product_ids: string[]; revision: number };
 type Settings = {
@@ -120,12 +122,7 @@ export function StorePanel() {
                 <Link href={buyerPath} target="_blank" rel="noopener" className="btn-secondary min-h-[44px]">
                   Open buyer catalogue
                 </Link>
-                <button type="button" className="btn-secondary min-h-[44px]" onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(window.location.origin + buyerPath);
-                    setMessage("Buyer link copied.");
-                  } catch { setMessage("Open the buyer catalogue and copy its address."); }
-                }}>Copy buyer link</button>
+                <ShareStoreLink path={sharedStorePath(publication!.slug)} label="Copy buyer link" />
               </div>
             )}
           </section>

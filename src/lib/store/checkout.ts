@@ -1,4 +1,5 @@
 import { DELIVERY_BANDS } from "./cart";
+import type { SharedStoreSource } from "../channels/social";
 
 export const MAX_CART_LINES = 40;
 export const MAX_CART_QUANTITY = 99;
@@ -6,7 +7,7 @@ const MAX_UGX = 2147483647;
 
 export type CheckoutLine = { productId: string; quantity: number; expectedPrice: number };
 export type CheckoutProduct = { id: string; name: string; unit: string; variant: string; price: number };
-export type CheckoutRequest = { slug: string; key: string; phone: string; band: string; lines: CheckoutLine[] };
+export type CheckoutRequest = { slug: string; key: string; phone: string; band: string; lines: CheckoutLine[]; source?: SharedStoreSource };
 export type CheckoutReceipt = { orderId: string; subtotal: number; delivery: number; total: number; trackingPath: string; reviewPath?: string };
 
 export class CheckoutError extends Error {
@@ -14,7 +15,7 @@ export class CheckoutError extends Error {
 }
 
 export function parseCheckout(input: unknown): CheckoutRequest {
-  const { slug, key, phone, band, lines } = (input ?? {}) as Record<string, unknown>;
+  const { slug, key, phone, band, lines, source } = (input ?? {}) as Record<string, unknown>;
   if (typeof slug !== "string" || !/^[a-z0-9-]{1,80}$/.test(slug) ||
       typeof key !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key) ||
       typeof band !== "string" || !DELIVERY_BANDS.some(option => option.name === band) ||
@@ -34,7 +35,11 @@ export function parseCheckout(input: unknown): CheckoutRequest {
     seen.add(productId);
     return { productId, quantity, expectedPrice };
   });
-  return { slug, key, phone: "+256" + digits.slice(-9), band, lines: checked.sort((a, b) => a.productId.localeCompare(b.productId)) };
+  if (source !== undefined && source !== "shared_catalogue" && source !== "shared_product") {
+    throw new CheckoutError("Invalid order source.");
+  }
+  return { slug, key, phone: "+256" + digits.slice(-9), band,
+    lines: checked.sort((a, b) => a.productId.localeCompare(b.productId)), ...(source && { source }) };
 }
 
 export function priceCheckout(request: CheckoutRequest, catalogue: (CheckoutProduct & { available: number })[]) {

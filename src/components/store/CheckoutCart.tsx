@@ -3,9 +3,11 @@
 import { useRef, useState } from "react";
 import { ugx } from "../../lib/money";
 import { DELIVERY_BANDS } from "../../lib/store/cart";
+import { sharedStorePath, type SharedStoreSource } from "../../lib/channels/social";
+import { ShareStoreLink } from "./ShareStoreLink";
 import { MAX_CART_LINES, MAX_CART_QUANTITY, type CheckoutProduct, type CheckoutReceipt, type CheckoutRequest } from "../../lib/store/checkout";
 
-export function CheckoutCart({ slug, products }: { slug: string; products: CheckoutProduct[] }) {
+export function CheckoutCart({ slug, products, source }: { slug: string; products: CheckoutProduct[]; source?: SharedStoreSource }) {
   const [cart, setCart] = useState<Map<string, number>>(new Map());
   const [phone, setPhone] = useState("");
   const [band, setBand] = useState<string>(DELIVERY_BANDS[0].name);
@@ -26,7 +28,7 @@ export function CheckoutCart({ slug, products }: { slug: string; products: Check
     setMessage("");
     try {
       const order = pending ?? {
-        slug, key: crypto.randomUUID(), phone, band,
+        slug, key: crypto.randomUUID(), phone, band, source,
         lines: lines.map(product => ({ productId: product.id, quantity: cart.get(product.id)!, expectedPrice: product.price })),
       };
       setPending(order);
@@ -76,6 +78,7 @@ export function CheckoutCart({ slug, products }: { slug: string; products: Check
               onClick={() => { setReceipt(null); setCart(old => new Map(old).set(product.id, (old.get(product.id) ?? 0) + 1)); }}>
               Add to cart {cart.has(product.id) && `(${cart.get(product.id)})`}
             </button>
+            <ShareStoreLink path={sharedStorePath(slug, product.id)} label="Copy product link" />
           </li>
         ))}
       </ul>

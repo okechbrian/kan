@@ -3,8 +3,8 @@ import { EmptyPanel } from "../dashboard/EmptyPanel";
 import { StatusBadge } from "../site/StatusBadge";
 
 const CHANNELS = [
-  { name: "Online store", state: "soon" as const },
-  { name: "Social store", state: "soon" as const },
+  { name: "Online store", state: "now" as const },
+  { name: "Product and catalogue sharing", state: "now" as const },
   { name: "Marketplace connector", state: "soon" as const },
   { name: "Discover merchants", state: "soon" as const },
 ];
@@ -13,13 +13,7 @@ export function ChannelsPanel() {
   return (
     <div className="space-y-6">
       <header>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-black tracking-tight">Channels</h1>
-          <StatusBadge state="soon" />
-        </div>
-        <p className="mt-2 text-sm text-ink/60">
-          One catalogue, every place your customers find you.
-        </p>
+        <h1 className="text-3xl font-black tracking-tight">Channels</h1>
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -36,7 +30,7 @@ export function ChannelsPanel() {
 
       <EmptyPanel
         title="Share your storefront"
-        message="Publish your catalogue and copy the buyer link from Online store."
+        message="Copy the catalogue link from Online store, or open the buyer catalogue to copy a product link."
         state="now"
         action={
           <Link href="/app/store" className="btn-secondary text-sm">Manage catalogue</Link>
