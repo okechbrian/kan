@@ -7,6 +7,7 @@ import { deviceIdentity, SYNC_TRANSACTION_OPTIONS } from "../server-sync";
 import { branch, owner } from "./suppliers";
 import { PlatformError, type SessionContext } from "./service";
 import { DEFAULT_STORE_BRANDING, parseStoreBranding } from "../store/branding";
+import { readPublishedReviews } from "./store-reviews";
 
 const publicationFields = {
   slug: true, active: true, product_ids: true, revision: true,
@@ -128,13 +129,17 @@ export async function readPublicStorefront(db: PrismaClient, slug: string) {
       },
     });
     if (!store) return null;
-    const rows = await readStoreProducts(tx, store.shop_id, store.product_ids);
+    const [rows, reviews] = await Promise.all([
+      readStoreProducts(tx, store.shop_id, store.product_ids),
+      readPublishedReviews(tx, store.shop_id),
+    ]);
     return {
       name: store.brand_name || store.shop.name,
       canonicalSlug: store.slug,
       description: store.description,
       logo: store.logo,
       accent: store.accent,
+      reviews,
       products: rows.filter(product => product.available > 0)
         .map(({ id, name, unit, variant, price }) => ({ id, name, unit, variant, price })),
     };

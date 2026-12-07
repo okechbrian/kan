@@ -344,6 +344,7 @@ model StoreOrder {
   total          Int
   status         String    @default("pending")
   checkout_hash  String?
+  review_key_hash String?
   revision       Int       @default(0)
   tracking_number String   @default("")
   sale_id        String?   @unique
@@ -354,6 +355,7 @@ model StoreOrder {
   items StoreOrderItem[]
   reservations StoreReservation[]
   sale Sale? @relation(fields: [sale_id], references: [id])
+  review Review?
 
   @@index([shop_id, created_at])
   @@index([status])
@@ -387,13 +389,19 @@ model StoreOrderItem {
 model Review {
   id         String   @id
   shop_id    String
-  customer   String
+  customer   String   @default("")
   rating     Int
   comment    String
   approved   Boolean  @default(false)
+  order_id   String?  @unique
+  public_consent Boolean @default(false)
+  reviewed_at DateTime?
+  withdrawn_at DateTime?
+  revision   Int      @default(0)
   created_at DateTime @default(now())
 
   shop Shop @relation(fields: [shop_id], references: [id])
+  order StoreOrder? @relation(fields: [order_id], references: [id], onDelete: Cascade)
 
   @@index([shop_id, approved])
 }

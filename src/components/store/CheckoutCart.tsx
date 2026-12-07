@@ -83,6 +83,10 @@ export function CheckoutCart({ slug, products }: { slug: string; products: Check
         <h2 className="text-xl font-bold">Order request received</h2>
         <p className="break-all">Reference {receipt.orderId}</p>
         <a className="btn-secondary min-h-[44px]" href={receipt.trackingPath}>Track this order</a>
+        {receipt.reviewPath && <div className="space-y-2">
+          <a className="btn-secondary min-h-[44px]" href={receipt.reviewPath}>Private feedback link</a>
+          <p className="text-sm">Save this link to leave feedback after delivery. Keep it private.</p>
+        </div>}
         <p>Total {ugx(receipt.total)}. The shop will confirm availability and delivery by phone.</p>
       </section>}
       {!!lines.length && <form id="checkout-cart" className="card mt-6 scroll-mt-20 space-y-4 p-4" onSubmit={event => { event.preventDefault(); void send(); }}>

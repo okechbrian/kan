@@ -7,7 +7,7 @@ const MAX_UGX = 2147483647;
 export type CheckoutLine = { productId: string; quantity: number; expectedPrice: number };
 export type CheckoutProduct = { id: string; name: string; unit: string; variant: string; price: number };
 export type CheckoutRequest = { slug: string; key: string; phone: string; band: string; lines: CheckoutLine[] };
-export type CheckoutReceipt = { orderId: string; subtotal: number; delivery: number; total: number; trackingPath: string };
+export type CheckoutReceipt = { orderId: string; subtotal: number; delivery: number; total: number; trackingPath: string; reviewPath?: string };
 
 export class CheckoutError extends Error {
   constructor(message: string, public status = 400) { super(message); }

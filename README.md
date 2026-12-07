@@ -5,7 +5,7 @@ Working brand: **Kan**. Folder name stays `SME Management System`.
 
 This folder is the **source of truth** for product, architecture and implementation. A builder agent works from these files, not from chat memory.
 
-**Status:** Step 28 storefront customisation (D74), preserving the D51 audit safeguards. Step 10 catalogue is verified deployed; the former claim that all Phases 0–7 were complete is withdrawn. Online orders, native clients and partner features are not signed off. See [HANDOFF.md](HANDOFF.md) for current verification and limitations.
+**Status:** Step 29 reviews and customer feedback (D75), preserving the D51 audit safeguards. Step 10 catalogue is verified deployed; the former claim that all Phases 0–7 were complete is withdrawn. Online orders, native clients and partner features are not signed off. See [HANDOFF.md](HANDOFF.md) for current verification and limitations.
 
 **Live (temporary Vercel URL):** https://kan-sme.vercel.app · Repo: https://github.com/okechbrian/kan
 

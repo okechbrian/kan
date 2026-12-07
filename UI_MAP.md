@@ -373,7 +373,7 @@ Attendant never sees `/home`.
 
 - From the paired branch, the owner selects synced products, confirms the owner PIN, and copies the buyer link after publishing.
 - Buyers browse without an account. The grid displays eligible active products with current synced list prices in UGX.
-- The owner can update the selection or take the catalogue offline. Buyers can send unpaid requests from the cart in Step 26. The branch inbox shows contact, delivery band, line items and totals. Step 27 adds owner-confirmed reservation, preparation, dispatch, delivery with till cash, and reasoned cancellation. Buyers follow a private status link. Step 28 adds a public name, description, raster logo, colour accent and custom link. Earlier links stay bound to their original branch.
+- The owner can update the selection or take the catalogue offline. Buyers can send unpaid requests from the cart in Step 26. The branch inbox shows contact, delivery band, line items and totals. Step 27 adds owner-confirmed reservation, preparation, dispatch, delivery with till cash, and reasoned cancellation. Buyers follow a private status link. Step 28 adds a public name, description, raster logo, colour accent and custom link. Earlier links stay bound to their original branch. Step 29 gives the buyer a separate private feedback link at checkout. After delivery they can submit, optionally consent to anonymous publication, or withdraw feedback. Owners moderate it from Online store.
 - Empty: `There are no products available to browse right now.`
 
 ## 21. Channels — `/app/channels` and `/discover` (R6)

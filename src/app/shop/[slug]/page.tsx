@@ -12,7 +12,7 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
   const db = getServerDb();
   const demo = params.slug === "demo-duuka";
   const store = demo
-    ? { name: "Kan storefront preview", products: [], canonicalSlug: params.slug, logo: "", description: "", accent: "kan" }
+    ? { name: "Kan storefront preview", products: [], canonicalSlug: params.slug, logo: "", description: "", accent: "kan", reviews: [] }
     : db && await readPublicStorefront(db, params.slug);
   if (!store) notFound();
   const accent = STORE_ACCENTS[isStoreAccent(store.accent) ? store.accent : "kan"];
@@ -36,6 +36,15 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
         {store.products.length ? (
           <CheckoutCart slug={store.canonicalSlug} products={store.products} />
         ) : <p className="card p-4 text-navy">There are no products available to browse right now.</p>}
+        {!!store.reviews.length && <section className="mt-8 space-y-3">
+          <h2 className="text-xl font-bold text-navy">Recent verified reviews</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {store.reviews.map((review, index) => <li key={index} className="card space-y-1 p-4">
+              <p className="font-bold">{review.rating} out of 5</p>
+              {review.comment && <p className="whitespace-pre-line break-words text-sm">{review.comment}</p>}
+            </li>)}
+          </ul>
+        </section>}
       </main>
     </div>
   );

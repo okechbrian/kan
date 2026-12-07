@@ -7,6 +7,7 @@ import { ownerContext } from "../../lib/dashboard/access";
 import { getDeviceToken } from "../../lib/sync";
 import { ugx } from "../../lib/money";
 import { StoreOrderInbox } from "./StoreOrderInbox";
+import { StoreReviewsPanel } from "./StoreReviewsPanel";
 import { DEFAULT_STORE_BRANDING, STORE_ACCENTS, isStoreAccent, type StoreBranding } from "../../lib/store/branding";
 import { validDocumentLogo } from "../../lib/commerce/customer-document";
 
@@ -103,6 +104,7 @@ export function StorePanel() {
         <p className="mt-2 text-sm text-navy/75">
           Choose which products buyers can browse. The link shows available stock from this branch after the till syncs.
         </p>
+        {data && <a className="mt-2 inline-flex min-h-[44px] items-center underline" href="#store-reviews">Moderate customer feedback</a>}
       </header>
       {message && <p className="card break-words p-4 text-sm" role="status">{message}</p>}
       <button type="button" className="btn-secondary min-h-[44px]" disabled={busy} onClick={() => void load(search, true)}>
@@ -254,6 +256,7 @@ export function StorePanel() {
         </>
       )}
       {data && <StoreOrderInbox key={shopId} shopId={shopId} />}
+      {data && <StoreReviewsPanel key={"reviews:" + shopId} shopId={shopId} />}
     </div>
   );
 }

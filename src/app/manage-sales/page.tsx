@@ -46,8 +46,8 @@ const CAPABILITIES = [
     icon: <MessageSquareHeart className="h-5 w-5" />,
     title: "Customer reviews",
     description:
-      "Collect product feedback from storefront orders and moderate reviews before publishing.",
-    state: "soon" as const,
+      "Collect feedback after delivery and approve anonymous reviews where buyers agree to publish.",
+    state: "now" as const,
   },
   {
     icon: <Truck className="h-5 w-5" />,

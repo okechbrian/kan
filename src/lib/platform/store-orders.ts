@@ -5,6 +5,7 @@ import { SYNC_TRANSACTION_OPTIONS } from "../server-sync";
 import { findPublishedStore, readStoreProducts } from "./storefront";
 import { branch, owner } from "./suppliers";
 import { PlatformError, type SessionContext } from "./service";
+import { buyerReviewHash, buyerReviewProof } from "./review-key";
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const trackingProof = (hash: string) => digest("store-tracking:" + hash);
@@ -24,15 +25,21 @@ export async function readOrderTracking(db: PrismaClient, id: string, proof: str
 export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest) {
   const id = digest(request.slug + ":" + request.key).slice(0, 32);
   const fingerprint = digest(JSON.stringify(request));
+  const proof = buyerReviewProof(id, request.key);
+  const reviewHash = buyerReviewHash(proof);
+  const reviewPath = "/shop/review/" + id + "/" + proof;
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.$transaction(async tx => {
         const previous = await tx.storeOrder.findUnique({
-          where: { id }, select: { checkout_hash: true, subtotal: true, delivery_fee: true, total: true },
+          where: { id }, select: { checkout_hash: true, review_key_hash: true, subtotal: true, delivery_fee: true, total: true, updated_at: true },
         });
         if (previous) {
           if (previous.checkout_hash !== fingerprint) throw new CheckoutError("This request was already used for another cart.", 409);
-          return { orderId: id, subtotal: previous.subtotal, delivery: previous.delivery_fee, total: previous.total, trackingPath: trackingPath(id, fingerprint) };
+          if (!previous.review_key_hash) {
+            await tx.storeOrder.update({ where: { id }, data: { review_key_hash: reviewHash, updated_at: previous.updated_at } });
+          }
+          return { orderId: id, subtotal: previous.subtotal, delivery: previous.delivery_fee, total: previous.total, trackingPath: trackingPath(id, fingerprint), reviewPath };
         }
         const store = await findPublishedStore(tx, request.slug);
         if (!store) throw new CheckoutError("This storefront is offline.", 404);
@@ -49,11 +56,12 @@ export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest
         const quote = priceCheckout(request, await readStoreProducts(tx, store.shop_id, ids));
         await tx.storeOrder.create({ data: {
           id, shop_id: store.shop_id, slug: request.slug, checkout_hash: fingerprint,
+          review_key_hash: reviewHash,
           customer_phone: request.phone, delivery_band: request.band,
           subtotal: quote.subtotal, delivery_fee: quote.delivery, total: quote.total,
           items: { create: quote.items.map(item => ({ id: randomUUID(), ...item })) },
         } });
-        return { orderId: id, subtotal: quote.subtotal, delivery: quote.delivery, total: quote.total, trackingPath: trackingPath(id, fingerprint) };
+        return { orderId: id, subtotal: quote.subtotal, delivery: quote.delivery, total: quote.total, trackingPath: trackingPath(id, fingerprint), reviewPath };
       }, SYNC_TRANSACTION_OPTIONS);
     } catch (error) {
       const code = (error as { code?: string })?.code;
