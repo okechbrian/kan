@@ -8,6 +8,7 @@ import { getDeviceToken } from "../../lib/sync";
 import { ugx } from "../../lib/money";
 import { StoreOrderInbox } from "./StoreOrderInbox";
 import { StoreReviewsPanel } from "./StoreReviewsPanel";
+import { MarketplacePanel } from "./MarketplacePanel";
 import { DEFAULT_STORE_BRANDING, STORE_ACCENTS, isStoreAccent, type StoreBranding } from "../../lib/store/branding";
 import { validDocumentLogo } from "../../lib/commerce/customer-document";
 import { sharedStorePath } from "../../lib/channels/social";
@@ -253,6 +254,7 @@ export function StorePanel() {
         </>
       )}
       {data && <StoreOrderInbox key={shopId} shopId={shopId} />}
+      {data && <MarketplacePanel key={"marketplace:" + shopId} shopId={shopId} />}
       {data && <StoreReviewsPanel key={"reviews:" + shopId} shopId={shopId} />}
     </div>
   );

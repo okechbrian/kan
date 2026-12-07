@@ -129,6 +129,8 @@ model Shop {
   store_orders StoreOrder[]
   reviews      Review[]
   channel_syncs ChannelSync[]
+  marketplace_orders MarketplaceOrder[]
+  marketplace_syncs MarketplaceSync[]
   merchant_profile MerchantProfile?
   report_schedules ReportSchedule[]
   expenses         Expense[]
@@ -288,6 +290,34 @@ model ChannelSync {
   shop Shop @relation(fields: [shop_id], references: [id])
 
   @@index([shop_id, channel])
+}
+
+model MarketplaceOrder {
+  shop_id String
+  store_key String
+  external_id String
+  order_number String
+  status String
+  total Int
+  ordered_at DateTime
+  modified_at DateTime
+  lines Json
+  shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@id([shop_id, store_key, external_id])
+  @@index([shop_id, store_key, ordered_at, external_id])
+}
+
+model MarketplaceSync {
+  shop_id String
+  store_key String
+  task String
+  status String
+  message String
+  attempted_at DateTime
+  shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@id([shop_id, store_key, task])
 }
 
 model MerchantProfile {

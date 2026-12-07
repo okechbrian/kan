@@ -5,7 +5,6 @@ import { StatusBadge } from "../site/StatusBadge";
 const CHANNELS = [
   { name: "Online store", state: "now" as const },
   { name: "Product and catalogue sharing", state: "now" as const },
-  { name: "Marketplace connector", state: "soon" as const },
   { name: "Discover merchants", state: "soon" as const },
 ];
 
@@ -27,6 +26,11 @@ export function ChannelsPanel() {
           </div>
         ))}
       </div>
+
+      <section className="card space-y-3">
+        <h2 className="text-base font-bold text-ink">WooCommerce connector</h2>
+        <Link href="/app/store#marketplace-orders" className="btn-secondary min-h-[44px] text-sm">Open marketplace inbox</Link>
+      </section>
 
       <EmptyPanel
         title="Share your storefront"
