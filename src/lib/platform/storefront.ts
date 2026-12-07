@@ -6,9 +6,11 @@ import { authenticateTillActor } from "../till-auth";
 import { deviceIdentity, SYNC_TRANSACTION_OPTIONS } from "../server-sync";
 import { branch, owner } from "./suppliers";
 import { PlatformError, type SessionContext } from "./service";
+import { DEFAULT_STORE_BRANDING, parseStoreBranding } from "../store/branding";
 
 const publicationFields = {
   slug: true, active: true, product_ids: true, revision: true,
+  brand_name: true, description: true, logo: true, accent: true, custom_slug: true,
 } satisfies Prisma.StorefrontSelect;
 const readOptions = {
   ...SYNC_TRANSACTION_OPTIONS, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
@@ -36,7 +38,7 @@ const validId = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9:_-]{1,128}$/.test(value);
 
 export async function saveStoreSettings(db: PrismaClient, ctx: SessionContext, token: string, deviceToken: string, input: unknown) {
-  const { shopId, active, productIds, revision, actor } = (input ?? {}) as Record<string, unknown>;
+  const { shopId, active, productIds, revision, actor, branding } = (input ?? {}) as Record<string, unknown>;
   if (!validId(shopId) || typeof active !== "boolean" ||
       typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 ||
       !Array.isArray(productIds) || productIds.length > 5000 || !productIds.every(validId) ||
@@ -44,6 +46,9 @@ export async function saveStoreSettings(db: PrismaClient, ctx: SessionContext, t
     throw new PlatformError("invalid_storefront_settings", 400);
   }
   const ids = Array.from(new Set<string>(productIds)).sort();
+  let requested;
+  try { requested = active && branding !== undefined ? parseStoreBranding(branding) : null; }
+  catch (error) { throw new PlatformError(error instanceof Error ? error.message : "Invalid branding.", 400); }
   const result = await db.$transaction(async tx => {
     await owner(tx, ctx, token);
     const shop = await branch(tx, ctx, shopId);
@@ -68,32 +73,68 @@ export async function saveStoreSettings(db: PrismaClient, ctx: SessionContext, t
     }
     const id = randomUUID();
     const slug = current?.revision ? current.slug : `${slugifyShop(shop.name).replace(/-$/, "")}-${id}`;
+    const storeId = current?.id ?? id;
+    if (requested?.custom_slug) {
+      const [alias, canonical] = await Promise.all([
+        tx.storefrontAlias.findUnique({ where: { slug: requested.custom_slug } }),
+        tx.storefront.findUnique({ where: { slug: requested.custom_slug }, select: { id: true } }),
+      ]);
+      if ((alias && alias.storefront_id !== storeId) || (canonical && canonical.id !== storeId)) {
+        throw new PlatformError("This storefront link is already taken.", 409);
+      }
+      if (!alias && await tx.storefrontAlias.count({ where: { storefront_id: storeId } }) >= 10) {
+        throw new PlatformError("This storefront has used its 10 custom links. Reuse a previous link.", 409);
+      }
+    }
     const values = { slug, title: shop.name, active, product_ids: selected, revision: revision + 1 };
     const publication = await tx.storefront.upsert({
-      where: { shop_id: shopId }, create: { id, shop_id: shopId, ...values }, update: values,
+      where: { shop_id: shopId }, create: { id, shop_id: shopId, ...values, ...(requested ?? DEFAULT_STORE_BRANDING) },
+      update: { ...values, ...(requested ?? {}) },
       select: publicationFields,
     });
+    if (requested?.custom_slug) {
+      const assigned = await tx.storefrontAlias.upsert({
+        where: { slug: requested.custom_slug },
+        create: { slug: requested.custom_slug, storefront_id: storeId }, update: {},
+      });
+      if (assigned.storefront_id !== storeId) throw new PlatformError("This storefront link is already taken.", 409);
+    }
     await tx.auditEvent.create({
       data: {
         id: randomUUID(), business_id: ctx.businessId, account_id: ctx.accountId,
         action: active ? "storefront.publish" : "storefront.unpublish",
         target_type: "storefront", target_id: shopId,
-        metadata: JSON.stringify({ slug, revision: publication.revision, selected: selected.length }),
+        metadata: JSON.stringify({ slug, revision: publication.revision, selected: selected.length, customSlug: publication.custom_slug }),
       },
     });
     return { publication };
-  }, SYNC_TRANSACTION_OPTIONS);
+  }, SYNC_TRANSACTION_OPTIONS).catch(error => {
+    if (error?.code === "P2002") throw new PlatformError("This storefront link is already taken. Refresh published settings.", 409);
+    throw error;
+  });
   if ("denied" in result && result.denied) throw new PlatformError(result.denied.error, result.denied.status);
   return result.publication!;
 }
 
 export async function readPublicStorefront(db: PrismaClient, slug: string) {
+  if (!/^[a-z0-9-]{1,80}$/.test(slug)) return null;
   return db.$transaction(async tx => {
-    const store = await findPublishedStore(tx, slug);
+    const store = await tx.storefront.findFirst({
+      where: { active: true, revision: { gt: 0 }, shop: { active: true },
+        OR: [{ slug }, { aliases: { some: { slug } } }] },
+      select: {
+        slug: true, shop_id: true, shop: { select: { name: true } }, product_ids: true,
+        brand_name: true, description: true, logo: true, accent: true,
+      },
+    });
     if (!store) return null;
     const rows = await readStoreProducts(tx, store.shop_id, store.product_ids);
     return {
-      name: store.shop.name,
+      name: store.brand_name || store.shop.name,
+      canonicalSlug: store.slug,
+      description: store.description,
+      logo: store.logo,
+      accent: store.accent,
       products: rows.filter(product => product.available > 0)
         .map(({ id, name, unit, variant, price }) => ({ id, name, unit, variant, price })),
     };

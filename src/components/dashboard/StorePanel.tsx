@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useCallback, useEffect, useState } from "react";
 import { ownerContext } from "../../lib/dashboard/access";
 import { getDeviceToken } from "../../lib/sync";
 import { ugx } from "../../lib/money";
 import { StoreOrderInbox } from "./StoreOrderInbox";
+import { DEFAULT_STORE_BRANDING, STORE_ACCENTS, isStoreAccent, type StoreBranding } from "../../lib/store/branding";
+import { validDocumentLogo } from "../../lib/commerce/customer-document";
 
-type Publication = { slug: string; active: boolean; product_ids: string[]; revision: number };
+type Publication = StoreBranding & { slug: string; active: boolean; product_ids: string[]; revision: number };
 type Settings = {
   shopName: string;
   publication: Publication | null;
@@ -28,6 +31,7 @@ export function StorePanel() {
   const [data, setData] = useState<Settings | null>(null);
   const [shopId, setShopId] = useState("");
   const [publication, setPublication] = useState<Publication | null>(null);
+  const [branding, setBranding] = useState<StoreBranding>(DEFAULT_STORE_BRANDING);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [pin, setPin] = useState("");
@@ -45,6 +49,7 @@ export function StorePanel() {
       setShopId(actor.shopId);
       if (reset || actor.shopId !== shopId) {
         setPublication(result.publication);
+        setBranding(result.publication ?? DEFAULT_STORE_BRANDING);
         setSelected(new Set(result.publication?.product_ids));
       }
     } catch (error) {
@@ -68,10 +73,15 @@ export function StorePanel() {
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + device },
         body: JSON.stringify({
           shopId, active, productIds: Array.from(selected), revision: publication?.revision ?? 0,
+          ...(active ? { branding: {
+            brand_name: branding.brand_name, description: branding.description, logo: branding.logo,
+            accent: branding.accent, custom_slug: branding.custom_slug,
+          } } : {}),
           actor: { id: actor.userId, pin },
         }),
       });
       setPublication(result);
+      setBranding(result);
       setSelected(new Set(result.product_ids));
       setMessage(active ? "Catalogue published. Your buyer link is ready." : "Catalogue taken offline.");
     } catch (error) {
@@ -82,8 +92,9 @@ export function StorePanel() {
     }
   }
 
-  const buyerPath = publication?.active ? "/shop/" + publication.slug : "";
+  const buyerPath = publication?.active ? "/shop/" + (publication.custom_slug ?? publication.slug) : "";
   const canSave = !busy && /^\d{4,6}$/.test(pin);
+  const accent = STORE_ACCENTS[branding.accent] ?? STORE_ACCENTS.kan;
 
   return (
     <div className="space-y-6">
@@ -115,6 +126,84 @@ export function StorePanel() {
                 }}>Copy buyer link</button>
               </div>
             )}
+          </section>
+          <section className="card space-y-4 p-4">
+            <h2 className="text-xl font-bold text-navy">Storefront appearance</h2>
+            <div className={`flex items-center gap-3 rounded-xl border-l-4 p-3 ${accent.background} ${accent.border}`}>
+              {branding.logo && <Image unoptimized src={branding.logo} alt="Storefront logo preview" width={56} height={56} className="h-14 w-14 shrink-0 rounded-lg object-contain" />}
+              <div className="min-w-0">
+                <p className="break-words font-bold">{branding.brand_name || data.shopName}</p>
+                {branding.description && <p className="break-words text-sm text-navy/75">{branding.description}</p>}
+              </div>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-bold">
+                Public shop name
+                <input className="input mt-1 min-h-[44px] w-full" value={branding.brand_name} maxLength={80} placeholder={data.shopName}
+                  disabled={busy} onChange={event => setBranding(old => ({ ...old, brand_name: event.target.value }))} />
+              </label>
+              <label className="block text-sm font-bold">
+                Accent colour
+                <select className="input mt-1 min-h-[44px] w-full" value={branding.accent} disabled={busy} onChange={event => {
+                  const accent = event.target.value;
+                  if (isStoreAccent(accent)) setBranding(old => ({ ...old, accent }));
+                }}>
+                  {Object.entries(STORE_ACCENTS).map(([value, style]) => <option key={value} value={value}>{style.label}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="block text-sm font-bold">
+              Shop description
+              <textarea rows={3} className="input mt-1 w-full" value={branding.description} maxLength={300} disabled={busy}
+                onChange={event => setBranding(old => ({ ...old, description: event.target.value }))} />
+            </label>
+            <label className="block break-words text-sm font-bold">
+              Storefront logo
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="mt-2 block min-h-[44px] w-full text-sm"
+                disabled={busy} onChange={event => {
+                  const input = event.currentTarget;
+                  const file = input.files?.[0];
+                  input.value = "";
+                  if (!file) return;
+                  if (file.size > 74000) { setMessage("Choose a logo under 74 KB."); return; }
+                  const reader = new FileReader();
+                  reader.onload = async () => {
+                    const logo = reader.result;
+                    if (typeof logo !== "string" || !validDocumentLogo(logo)) {
+                      setMessage("Choose a PNG, JPEG or WebP logo.");
+                      return;
+                    }
+                    const preview = new window.Image();
+                    preview.src = logo;
+                    try {
+                      await preview.decode();
+                      setBranding(old => ({ ...old, logo }));
+                    } catch { setMessage("Could not display that logo. Choose another image."); }
+                  };
+                  reader.onerror = () => setMessage("Could not open that logo.");
+                  reader.readAsDataURL(file);
+                }} />
+            </label>
+            {branding.logo && <button type="button" className="btn-secondary min-h-[44px]" disabled={busy}
+              onClick={() => setBranding(old => ({ ...old, logo: "" }))}>Remove storefront logo</button>}
+            <label className="block text-sm font-bold">
+              Custom shop link
+              <span className="mt-1 flex items-center gap-2">
+                <span className="text-navy/75">/shop/</span>
+                <input className="input min-h-[44px] min-w-0 flex-1" value={branding.custom_slug ?? ""}
+                  maxLength={36} disabled={busy} autoCapitalize="none" spellCheck={false} placeholder="my-shop"
+                  onChange={event => {
+                    const value = event.target.value.toLowerCase();
+                    setBranding(old => ({ ...old, custom_slug: value || null }));
+                  }} />
+              </span>
+            </label>
+            <p className="text-sm text-navy/75">Use lowercase letters, numbers and hyphens. Previous links keep opening this shop.</p>
+            <details className="text-sm text-navy/75">
+              <summary className="min-h-[44px] cursor-pointer py-3 font-semibold">Custom domain setup</summary>
+              <p>Buyer links use the domain this Kan deployment is served on. Using your own domain requires ownership, DNS setup in Vercel and an active HTTPS certificate.</p>
+            </details>
+            <a className="btn-secondary min-h-[44px]" href="#store-publish">Go to publish controls</a>
           </section>
           <section className="space-y-4">
             <h2 className="text-xl font-bold text-navy">Products to publish</h2>
@@ -150,7 +239,7 @@ export function StorePanel() {
                 </li>
               ))}
             </ul>
-            <label className="block max-w-xs text-sm font-bold">
+            <label id="store-publish" className="block max-w-xs scroll-mt-6 text-sm font-bold">
               Current owner PIN
               <input className="input mt-1 min-h-[44px] w-full" type="password" inputMode="numeric"
                 autoComplete="off" maxLength={6} value={pin} disabled={busy} onChange={event => setPin(event.target.value)} />

@@ -13,10 +13,12 @@ const trackingPath = (id: string, hash: string) => "/shop/track/" + id + "/" + t
 export async function readOrderTracking(db: PrismaClient, id: string, proof: string) {
   if (!/^[a-f0-9]{32}$/.test(id) || !/^[a-f0-9]{64}$/.test(proof)) return null;
   const order = await db.storeOrder.findUnique({ where: { id }, select: {
-    checkout_hash: true, status: true, tracking_number: true, updated_at: true, shop: { select: { name: true } },
+    checkout_hash: true, status: true, tracking_number: true, updated_at: true,
+    shop: { select: { name: true, storefronts: { select: { brand_name: true }, take: 1 } } },
   } });
   if (!order?.checkout_hash || !timingSafeEqual(Buffer.from(proof, "hex"), Buffer.from(trackingProof(order.checkout_hash), "hex"))) return null;
-  return { status: order.status, tracking: order.tracking_number, updatedAt: order.updated_at, shopName: order.shop.name };
+  return { status: order.status, tracking: order.tracking_number, updatedAt: order.updated_at,
+    shopName: order.shop.storefronts[0]?.brand_name || order.shop.name };
 }
 
 export async function placeStoreOrder(db: PrismaClient, request: CheckoutRequest) {

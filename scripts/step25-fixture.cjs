@@ -25,11 +25,11 @@ async function main() {
     if (action === "create") {
       const ids = Object.fromEntries(
         ["run", "business", "shop", "otherShop", "account", "owner", "attendant", "item", "selectedLater",
-          "expired", "outOfStock", "unselected", "foreign", "device", "shift"].map(key => [key, randomUUID()]),
+          "expired", "outOfStock", "unselected", "foreign", "device", "otherDevice", "shift"].map(key => [key, randomUUID()]),
       );
       const f = {
         ...ids, pin: String(randomInt(100000, 1000000)), attendantPin: String(randomInt(100000, 1000000)),
-        token: randomBytes(32).toString("base64url"), session: randomBytes(32).toString("base64url"),
+        token: randomBytes(32).toString("base64url"), otherToken: randomBytes(32).toString("base64url"), session: randomBytes(32).toString("base64url"),
       };
       fs.writeFileSync(file, JSON.stringify(f), { flag: "wx", mode: 0o600 });
       await db.$transaction(async tx => {
@@ -45,6 +45,7 @@ async function main() {
           { id: f.attendant, business_id: f.business, shop_id: f.shop, role: "attendant", name: "Fixture attendant", pin_hash: hash("duuka-v1:" + f.attendantPin) },
         ] });
         await tx.device.create({ data: { id: f.device, shop_id: f.shop, name: "Storefront test", token: f.token } });
+        await tx.device.create({ data: { id: f.otherDevice, shop_id: f.otherShop, name: "Control till", token: f.otherToken } });
         await tx.shift.create({ data: { id: f.shift, shop_id: f.shop, user_id: f.owner, opening_float: 10000 } });
         for (const [id, shop_id, name] of [
           [f.item, f.shop, "Fixture ripe mango"], [f.selectedLater, f.shop, "Fixture beans"],

@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import Image from "next/image";
 import { getServerDb } from "../../../lib/server-db";
 import { readPublicStorefront } from "../../../lib/platform/storefront";
 import { CheckoutCart } from "../../../components/store/CheckoutCart";
+import { STORE_ACCENTS, isStoreAccent } from "../../../lib/store/branding";
 
 export const metadata = { title: "Storefront" };
 export const dynamic = "force-dynamic";
@@ -10,16 +12,21 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
   const db = getServerDb();
   const demo = params.slug === "demo-duuka";
   const store = demo
-    ? { name: "Kan storefront preview", products: [] }
+    ? { name: "Kan storefront preview", products: [], canonicalSlug: params.slug, logo: "", description: "", accent: "kan" }
     : db && await readPublicStorefront(db, params.slug);
   if (!store) notFound();
+  const accent = STORE_ACCENTS[isStoreAccent(store.accent) ? store.accent : "kan"];
 
   return (
     <div className="min-h-screen bg-cream">
-      <header className="border-b border-navy/15 bg-white">
-        <div className="mx-auto max-w-4xl px-4 py-7">
-          <p className="text-sm font-semibold text-navy/75">Store catalogue</p>
-          <h1 className="mt-1 break-words text-3xl font-bold text-navy">{store.name}</h1>
+      <header className={`border-b-4 ${accent.background} ${accent.border}`}>
+        <div className="mx-auto flex max-w-4xl items-start gap-4 px-4 py-7">
+          {store.logo && <Image unoptimized src={store.logo} alt={store.name + " logo"} width={72} height={72} className="h-[72px] w-[72px] shrink-0 rounded-xl bg-white object-contain" />}
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-navy/75">Store catalogue</p>
+            <h1 className="mt-1 break-words text-3xl font-bold text-navy">{store.name}</h1>
+            {store.description && <p className="mt-2 max-w-prose whitespace-pre-line break-words text-sm text-navy/80">{store.description}</p>}
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-4xl px-4 py-6">
@@ -27,7 +34,7 @@ export default async function StorefrontPage({ params }: { params: { slug: strin
           {demo ? "Open a shop's shared link to see its available products." : "Add products to your cart and send an order request to the shop."}
         </p>
         {store.products.length ? (
-          <CheckoutCart slug={params.slug} products={store.products} />
+          <CheckoutCart slug={store.canonicalSlug} products={store.products} />
         ) : <p className="card p-4 text-navy">There are no products available to browse right now.</p>}
       </main>
     </div>

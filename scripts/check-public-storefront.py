@@ -1,9 +1,11 @@
 """Exercise the real owner API and a fresh 360px buyer browser with an isolated fixture."""
 import argparse
+from base64 import b64decode
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from urllib.parse import urlencode
 from uuid import uuid4
@@ -84,6 +86,53 @@ with sync_playwright() as p:
     assert all(cookie["name"] != "kan_session" for cookie in buyer.cookies())
     print("Owner publication and anonymous buyer checks passed.", flush=True)
 
+    first_slug = "first-" + f["run"].split("-")[0]
+    final_slug = "mango-" + f["run"].split("-")[0]
+    logo = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4t0wDAARCAb1D5y68AAAAAElFTkSuQmCC"
+    for slug in [first_slug, final_slug]:
+        merchant.get_by_label("Public shop name").fill("Fixture Mango Market")
+        merchant.get_by_label("Shop description").fill("Dated lots and fresh market staples.")
+        merchant.get_by_label("Accent colour").select_option("amber")
+        merchant.get_by_label("Custom shop link").fill(slug)
+        merchant.get_by_label("Storefront logo", exact=True).set_input_files({
+            "name": "fixture-logo.png", "mimeType": "image/png", "buffer": b64decode(logo),
+        })
+        expect(merchant.get_by_role("img", name="Storefront logo preview")).to_be_visible()
+        merchant.get_by_label("Current owner PIN").fill(f["pin"])
+        merchant.get_by_role("button", name="Update public catalogue").click()
+        expect(merchant.get_by_role("link", name="Open buyer catalogue")).to_have_attribute("href", "/shop/" + slug, timeout=60000)
+    latest = api.get(root + "?" + urlencode({"shop": f["shop"]})).json()["publication"]
+    assert latest["slug"] == published["slug"]
+    published = latest
+    rival = p.request.new_context(base_url=args.base, timeout=60000, extra_http_headers={
+        "Cookie": "kan_session=" + f["session"], "Authorization": "Bearer " + f["otherToken"],
+    })
+    for slug in [first_slug, final_slug]:
+        rejected = rival.post(root, data={
+            "shopId": f["otherShop"], "active": True, "revision": 0, "productIds": [f["foreign"]],
+            "actor": {"id": f["owner"], "pin": f["pin"]}, "branding": {
+                "brand_name": "Other branch", "description": "", "logo": "", "accent": "kan", "custom_slug": slug,
+            },
+        })
+        assert rejected.status == 409, (rejected.status, rejected.text())
+    for path in ["/shop/" + first_slug, "/shop/" + published["slug"], "/shop/" + final_slug]:
+        response = page.goto(args.base + path, wait_until="domcontentloaded")
+        assert response.status == 200 and "no-store" in response.header_value("cache-control")
+        expect(page.get_by_role("heading", name="Fixture Mango Market")).to_be_visible()
+        expect(page.get_by_text("Dated lots and fresh market staples.")).to_be_visible()
+        image = page.get_by_role("img", name="Fixture Mango Market logo")
+        expect(image).to_be_visible()
+        page.wait_for_function("Array.from(document.images).some(image => image.alt === 'Fixture Mango Market logo' && image.complete && image.naturalWidth > 0)")
+        expect(page.locator("header")).to_have_class(re.compile(r"bg-amber-50"))
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    if args.base.startswith("http://localhost:"):
+        other_origin = args.base.replace("localhost", "127.0.0.1")
+        assert page.goto(other_origin + "/shop/" + final_slug).status == 200
+        expect(page.get_by_role("heading", name="Fixture Mango Market")).to_be_visible()
+        page.goto(args.base + "/shop/" + final_slug, wait_until="domcontentloaded")
+    rival.dispose()
+    print("Branding, legacy and custom links, and cross-branch collision checks passed.", flush=True)
+
     orders_path = "/api/store/orders"
     inbox_path = "/api/platform/store-orders?"
     def order_for(product, quantity, price):
@@ -101,6 +150,7 @@ with sync_playwright() as p:
 
     def lose_response(route):
         payload = route.request.post_data_json
+        assert payload["slug"] == published["slug"]
         payload["total"] = 1
         payload["deliveryFee"] = 0
         result = route.fetch(post_data=payload, timeout=60000)
@@ -140,6 +190,7 @@ with sync_playwright() as p:
     track_response = tracker.goto(tracking_url)
     assert track_response.status == 200 and "no-store" in track_response.header_value("cache-control")
     assert "+256791149592" not in track_response.text()
+    expect(tracker.get_by_role("heading", name="Fixture Mango Market")).to_be_visible()
     expect(tracker.get_by_text("Request received", exact=True)).to_be_visible()
     def command(oid, revision, status, **extra):
         return {"shopId": f["shop"], "orderId": oid, "key": str(uuid4()), "revision": revision, "to": status,
@@ -185,6 +236,8 @@ with sync_playwright() as p:
     unpublished = save([], updated.json()["revision"], active=False)
     assert unpublished.ok, unpublished.status
     assert page.reload(wait_until="domcontentloaded").status == 404
+    assert buyer.request.get(args.base + "/shop/" + first_slug).status == 404
+    assert buyer.request.get(args.base + "/shop/" + published["slug"]).status == 404
     assert buyer.request.post(args.base + orders_path, data=order_for(f["selectedLater"], 1, 2500)).status == 404
     assert buyer.request.post(args.base + "/api/store/orders", data={"slug": "demo-duuka"}).status == 503
     settle = command(order_id, 3, "delivered", cash=7500, shiftId=f["shift"], handedOver=True)

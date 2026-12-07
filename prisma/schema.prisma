@@ -310,14 +310,27 @@ model Storefront {
   slug        String   @unique
   title       String
   description String   @default("")
+  brand_name  String   @default("")
+  logo        String   @default("")
+  accent      String   @default("kan")
+  custom_slug String?
   product_ids String[] @default([])
   revision    Int      @default(0)
   active      Boolean  @default(true)
   created_at  DateTime @default(now())
 
   shop Shop @relation(fields: [shop_id], references: [id])
+  aliases StorefrontAlias[]
 
   @@index([slug])
+}
+
+model StorefrontAlias {
+  slug          String @id
+  storefront_id String
+  storefront    Storefront @relation(fields: [storefront_id], references: [id], onDelete: Cascade)
+
+  @@index([storefront_id])
 }
 
 model StoreOrder {
