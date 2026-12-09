@@ -5,7 +5,7 @@
 
 Read with: `KAN_SCOPE.md`, `LOCKED_PLAN.md`, `DECISIONS.md`, `DOMAIN.md`, `UI_MAP.md`, `SYNC.md`, `AGENTS.md`.
 
-Builder agent: implement **one release at a time**. Step 29 CI passed at 59596b4 (run 47838877253). Step 30 CI passed at b50517d (run 47845798960). Step 31 CI passed at 17333c3 (run 47858746319). D78 authorizes Step 32 merchant discovery ahead of Steps 21–24. MoMo, Resend and the seven real shop days remain pending. Step 13 is authorized by D63; Step 14 is authorized under D64; Step 15 is authorized under D65; Step 16 is authorized under D66; Step 16 is verified deployed at f7001ae; Step 17 is verified deployed at 22d1d4c (CI 46699243917, acceptance/pricing passed); Step 18 is verified deployed at 19da214. Step 19 is verified deployed at e5526f2. D70 authorizes Step 20. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
+Builder agent: implement **one release at a time**. Step 29 CI passed at 59596b4 (run 47838877253). Step 30 CI passed at b50517d (run 47845798960). Step 31 CI passed at 17333c3 (run 47858746319). Step 32 CI passed at 9bb1f24 (run 48247505257). D79 authorizes Step 33 customer profiles and history ahead of Steps 21–24. MoMo, Resend and the seven real shop days remain pending. Step 13 is authorized by D63; Step 14 is authorized under D64; Step 15 is authorized under D65; Step 16 is authorized under D66; Step 16 is verified deployed at f7001ae; Step 17 is verified deployed at 22d1d4c (CI 46699243917, acceptance/pricing passed); Step 18 is verified deployed at 19da214. Step 19 is verified deployed at e5526f2. D70 authorizes Step 20. D51 audit safeguards remain required; R0/R1-only builder commands below are historical. Other steps remain gated.
 
 ---
 

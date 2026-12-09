@@ -10,6 +10,7 @@ import { ugx } from "../../lib/money";
 import { generateId } from "../../lib/uuid";
 import { DataTable, Input, StatCard } from "../ui";
 import { StatusBadge } from "../site/StatusBadge";
+import { CustomerHistoryPanel } from "./CustomerHistoryPanel";
 
 export function CustomersPanel() {
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -19,6 +20,7 @@ export function CustomersPanel() {
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [historyId, setHistoryId] = useState("");
 
   async function load() {
     const [shops, rows] = await Promise.all([ownerRows(db.shops, false, "manage_customers"), ownerRows(db.customers, false, "manage_customers")]);
@@ -156,16 +158,19 @@ export function CustomersPanel() {
             key: "ledger",
             header: "Ledger",
             render: (c) => (
-              <Link
+              <div className="flex flex-wrap items-center gap-2"><Link
                 href={`/customers/${c.id}`}
                 className="text-xs font-bold text-navy underline"
               >
                 Collect / view →
               </Link>
+              <button type="button" className="btn-secondary min-h-11"
+                onClick={() => setHistoryId(c.id)}>Open profile</button></div>
             ),
           },
         ]}
       />
+      {historyId && <CustomerHistoryPanel key={shopId + ":" + historyId} shopId={shopId} customerId={historyId} />}
     </div>
   );
 }

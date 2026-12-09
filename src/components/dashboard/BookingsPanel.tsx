@@ -172,6 +172,7 @@ export function BookingsPanel() {
                 <p className="text-xs text-navy/60">
                   {b.service_name} {b.staff_name ? `· ${b.staff_name}` : ""} ({b.duration_min}m)
                 </p>
+                <p className="break-all text-xs text-navy/75">Reference {b.id}</p>
               </div>
             ),
           },

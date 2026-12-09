@@ -272,6 +272,7 @@ export interface ReservedOrderRecord {
 export interface BookingRecord {
   id: string;
   shop_id: string;
+  customer_id?: string;
   customer_name: string;
   customer_phone: string;
   service_name: string;

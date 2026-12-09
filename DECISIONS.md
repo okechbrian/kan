@@ -165,3 +165,7 @@ Human locked A, grocery, English, no field shop yet, two devices. Planning chat 
 ### 2026-09-02 — Planning started
 
 Wrote vision, domain, three approaches, working method, implementation draft.
+
+### D79 Customer profiles and history
+
+The owner confirmed explicit customer-approved links for storefront orders and bookings, owner-only customer exports, and owner review of deletion requests. Outstanding deni and required transaction records are preserved. The seven real shop days, Resend and Steps 21–24 remain pending.
