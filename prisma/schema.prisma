@@ -737,6 +737,7 @@ model BookingService {
   shop_id      String
   name         String
   duration_min Int
+  price_ugx    Int @default(0)
   active       Boolean @default(true)
 
   shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
@@ -769,6 +770,9 @@ model Booking {
   scheduled_at   DateTime
   duration_min   Int      @default(30)
   deposit_ugx    Int      @default(0)
+  price_ugx      Int?
+  completed_at   DateTime?
+  payments       BookingPayment[]
   status         String   @default("scheduled")
   created_at     DateTime @default(now())
 
@@ -776,6 +780,17 @@ model Booking {
 
   @@index([shop_id, scheduled_at])
   @@index([shop_id, staff_id, scheduled_at])
+}
+
+model BookingPayment {
+  id          String   @id
+  booking_id  String
+  amount_ugx  Int
+  reference   String
+  created_at  DateTime @default(now())
+  booking     Booking  @relation(fields: [booking_id], references: [id], onDelete: Cascade)
+
+  @@unique([booking_id, reference])
 }
 
 model ProductionRun {

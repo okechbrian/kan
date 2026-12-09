@@ -4,16 +4,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { db, type BookingRecord } from "../../lib/db";
 import { ownerContext } from "../../lib/dashboard/access";
 import { bookingDay, ugandaDay } from "../../lib/commerce/booking-time";
+import { bookingPaid } from "../../lib/commerce/booking-payments";
+import { ugx } from "../../lib/money";
 import { getDeviceToken } from "../../lib/sync";
 
-type Service = { id: string; name: string; duration_min: number; active: boolean };
+type Service = { id: string; name: string; duration_min: number; price_ugx: number; active: boolean };
 type Appointment = { id: string; customer_name: string; customer_phone: string; service_name: string;
-  scheduled_at: string; duration_min: number; status: string; staff_id: string | null; staff_name: string; revision: number };
+  scheduled_at: string; duration_min: number; status: string; staff_id: string | null; staff_name: string; revision: number; price_ugx: number | null;
+  payments: { id: string; amount_ugx: number; reference: string }[] };
 type Calendar = {
   staff: { id: string; name: string }[]; services: Service[]; bookings: Appointment[];
+  reminders: Pick<Appointment, "id" | "scheduled_at" | "customer_name" | "service_name">[];
   hours: { user_id: string; weekday: number; opens: number; closes: number }[];
 };
-const blankService = { id: "", name: "", duration_min: 30, active: true };
+const blankService = { id: "", name: "", duration_min: 30, price_ugx: 0, active: true };
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const clock = (minutes: number) =>
   String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
@@ -126,22 +130,70 @@ export function BookingsPanel() {
     </div>
     {message && <p role="status" className="break-words text-sm">{message}</p>}
     {data && <>
+      <section className="card space-y-2 p-4">
+        <h2 className="text-xl font-bold">Upcoming appointment reminders</h2>
+        {!data.reminders.length && <p className="text-sm">No appointments in the next 24 hours.</p>}
+        {data.reminders.map(item => <button key={item.id} type="button" className="btn-secondary block min-h-11 text-left"
+          disabled={busy || !!pending} onClick={() => setDay(ugandaDay(new Date(item.scheduled_at)))}>
+          {ugandaDay(new Date(item.scheduled_at))} · {timeLabel(item.scheduled_at)} · {item.customer_name} · {item.service_name}
+        </button>)}
+      </section>
       <section className="card space-y-3 p-4">
         <h2 className="text-xl font-bold">Appointments</h2>
         {!data.bookings.length && <p className="text-sm">No appointments on this date.</p>}
-        {data.bookings.map(booking => <article key={booking.id} className="space-y-2 rounded-lg border p-3">
+        {data.bookings.map(booking => { const paid = bookingPaid(booking.payments); return <article key={booking.id} className="space-y-2 rounded-lg border p-3">
           <p className="break-words font-bold">{timeLabel(booking.scheduled_at)} · {booking.customer_name} · {booking.service_name}</p>
           <p className="break-words text-sm">{booking.staff_name || "Unassigned"} · {booking.duration_min} min · {booking.status}</p>
           <p className="break-all text-sm">Reference {booking.id}</p>
+          {booking.revision > 0 && <div className="space-y-2 text-sm">
+            {booking.price_ugx === null ? <p>Agreed price needs confirmation.</p> : <p>
+              Price {ugx(booking.price_ugx)} · Net paid {ugx(paid)}
+              {booking.status === "scheduled" && <> · Due {ugx(booking.price_ugx - paid)}</>}
+            </p>}
+            {booking.payments.map(entry => <p className="break-words" key={entry.id}>
+              {entry.amount_ugx < 0 ? "Refund" : "Payment"} {ugx(Math.abs(entry.amount_ugx))} · {entry.reference}
+            </p>)}
+            {(booking.status === "scheduled" || (booking.status === "completed" && paid > 0)) &&
+              <form key={booking.revision} className="grid gap-2 sm:grid-cols-2" onSubmit={event => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const common = { bookingId: booking.id, revision: booking.revision };
+                const amount = Number(form.get("amount"));
+                void save(booking.price_ugx === null ? { ...common, action: "price", price: amount } :
+                  { ...common, action: form.get("kind"), amount, reference: form.get("reference"), confirmed: form.has("confirmed") });
+              }}>
+                <label className="font-bold">{booking.price_ugx === null ? "Original agreed price (UGX)" : "Amount (UGX)"}
+                  <input name="amount" required type="number" min={booking.price_ugx === null ? 0 : 1} max={2147483647}
+                    className="input mt-1 block min-h-11 w-full" />
+                </label>
+                {booking.price_ugx !== null && <>
+                  <label className="font-bold">External transaction
+                    <select name="kind" className="input mt-1 block min-h-11 w-full">
+                      {booking.status === "scheduled" && <option value="payment">Payment received</option>}
+                      <option value="refund">Refund sent</option>
+                    </select>
+                  </label>
+                  <label className="font-bold">Transaction reference
+                    <input name="reference" required maxLength={120} className="input mt-1 block min-h-11 w-full" />
+                  </label>
+                  <label className="flex min-h-11 items-center gap-2">
+                    <input name="confirmed" required type="checkbox" /> I confirm this transaction took place outside Kan
+                  </label>
+                </>}
+                <button className="btn-secondary min-h-11 self-end" disabled={!ready}>
+                  {booking.price_ugx === null ? "Set agreed price" : "Record transaction"}
+                </button>
+              </form>}
+          </div>}
           {booking.status === "scheduled" && booking.revision > 0 && <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary min-h-11" disabled={busy || !!pending}
               onClick={() => { setMoving(booking); setStaffId(booking.staff_id ?? ""); setTime(timeLabel(booking.scheduled_at)); }}>Reschedule</button>
-            <button type="button" className="btn-secondary min-h-11" disabled={!ready}
+            <button type="button" className="btn-secondary min-h-11" disabled={!ready || booking.price_ugx === null || paid !== booking.price_ugx}
               onClick={() => void save({ action: "complete", bookingId: booking.id, revision: booking.revision })}>Complete appointment</button>
-            <button type="button" className="btn-secondary min-h-11" disabled={!ready}
+            <button type="button" className="btn-secondary min-h-11" disabled={!ready || paid !== 0}
               onClick={() => void save({ action: "cancel", bookingId: booking.id, revision: booking.revision })}>Cancel appointment</button>
           </div>}
-        </article>)}
+        </article>; })}
       </section>
       <section className="card space-y-3 p-4">
         <h2 className="text-xl font-bold">{moving ? "Reschedule appointment" : "Book an appointment"}</h2>
@@ -151,7 +203,7 @@ export function BookingsPanel() {
             <label className="block text-sm font-bold">Service
               <select className="input mt-1 block min-h-11 w-full" value={serviceId} onChange={event => setServiceId(event.target.value)}>
                 <option value="">Choose a service</option>
-                {data.services.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {data.services.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.name} · {ugx(item.price_ugx)}</option>)}
               </select>
             </label>
             <label className="block text-sm font-bold">Customer name
@@ -200,6 +252,10 @@ export function BookingsPanel() {
               onChange={event => setService({ ...service, duration_min: Number(event.target.value) })} />
           </label>
         </div>
+        <label className="block text-sm font-bold">Service price (UGX)
+          <input className="input mt-1 block min-h-11" type="number" min={0} max={2147483647} value={service.price_ugx}
+            onChange={event => setService({ ...service, price_ugx: Number(event.target.value) })} />
+        </label>
         <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={service.active} onChange={event => setService({ ...service, active: event.target.checked })} />
           Accept new bookings for this service
@@ -208,7 +264,7 @@ export function BookingsPanel() {
           onClick={() => {
             const serviceId = service.id || crypto.randomUUID();
             setService({ ...service, id: serviceId });
-            void save({ action: "service", serviceId, name: service.name, duration: service.duration_min, active: service.active });
+            void save({ action: "service", serviceId, name: service.name, duration: service.duration_min, price: service.price_ugx, active: service.active });
           }}>Save service</button>
       </section>
       <section className="card space-y-3 p-4">

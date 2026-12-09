@@ -181,3 +181,7 @@ Owners track monthly branch targets in whole UGX against gross completed sales, 
 ### D82 Shared booking calendar
 
 The paired owner manages branch services and one recurring availability window per staff member per weekday in Uganda time. Existing appointments retain the booked duration when a service changes. New and rescheduled appointments must fit staff hours and avoid overlaps. Cancellation releases the slot. Earlier device records remain visible for review. Bookings record no payment or deposit. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D83 External booking payments and in-app reminders
+
+The owner approved recording externally confirmed payments and refunds with a transaction reference and whole UGX amount. The paired owner agrees the price before collecting money. New shared bookings retain the catalogue price at booking time. Earlier scheduled bookings require their original agreed price to be confirmed once. Deposits reduce the balance due. Completion requires full settlement, and cancellation requires all recorded funds to be refunded first. A later refund preserves the completion record and can never exceed net payments. Service payments stay in the booking ledger and are visible in customer history after consented linking. The calendar shows upcoming reminders for the next 24 hours in Uganda time. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

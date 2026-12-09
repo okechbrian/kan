@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { bookingDay, bookingMinute, bookingOverlap, maxBookingMinutes } from "../commerce/booking-time";
+import { bookingAmount, bookingPaid } from "../commerce/booking-payments";
 import { deviceIdentity, SYNC_TRANSACTION_OPTIONS } from "../server-sync";
 import { authenticateTillActor } from "../till-auth";
 import { branch, owner } from "./suppliers";
@@ -19,14 +20,19 @@ export async function readBookings(db: PrismaClient, ctx: SessionContext, token:
   return db.$transaction(async tx => {
     await owner(tx, ctx, token);
     await branch(tx, ctx, shopId);
-    const [staff, services, hours, bookings] = await Promise.all([
+    const now = new Date();
+    const [staff, services, hours, bookings, reminders] = await Promise.all([
       tx.user.findMany({ where: inBranch(ctx.businessId, shopId), select: { id: true, name: true }, orderBy: { name: "asc" } }),
       tx.bookingService.findMany({ where: { shop_id: shopId }, orderBy: { name: "asc" } }),
       tx.bookingHours.findMany({ where: { shop_id: shopId }, orderBy: { weekday: "asc" } }),
       tx.booking.findMany({ where: { shop_id: shopId, scheduled_at: { gte: date.start, lt: date.end } },
+        include: { payments: { orderBy: [{ created_at: "asc" }, { id: "asc" }] } },
         orderBy: [{ scheduled_at: "asc" }, { id: "asc" }] }),
+      tx.booking.findMany({ where: { shop_id: shopId, revision: { gt: 0 }, status: "scheduled",
+        scheduled_at: { gte: now, lt: new Date(now.getTime() + 24 * 60 * 60 * 1000) } },
+        select: { id: true, scheduled_at: true, customer_name: true, service_name: true }, orderBy: { scheduled_at: "asc" } }),
     ]);
-    return { staff, services, hours, bookings };
+    return { staff, services, hours, bookings, reminders };
   }, SYNC_TRANSACTION_OPTIONS);
 }
 
@@ -35,7 +41,7 @@ export async function saveBooking(db: PrismaClient, ctx: SessionContext, token: 
   const { shopId, requestId, action, actor, staffId, serviceId, bookingId } = command;
   if (!id(shopId) || !id(requestId) ||
       (action !== "service" && action !== "hours" && action !== "create" && action !== "move" &&
-       action !== "cancel" && action !== "complete")) return fail("Invalid booking request.", 400);
+       action !== "cancel" && action !== "complete" && action !== "price" && action !== "payment" && action !== "refund")) return fail("Invalid booking request.", 400);
   const { actor: ignored, ...payload } = command;
   void ignored;
   const fingerprint = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
@@ -58,13 +64,14 @@ export async function saveBooking(db: PrismaClient, ctx: SessionContext, token: 
 
     let recordId: string;
     if (action === "service") {
-      const { name, duration, active } = command;
+      const { name, duration, active, price = 0 } = command;
       if (!id(serviceId) || typeof name !== "string" || !name.trim() || name.length > 100 || /[\x00-\x1f\x7f]/.test(name) ||
           typeof duration !== "number" || !Number.isInteger(duration) || duration < 5 ||
           duration > maxBookingMinutes || typeof active !== "boolean") return fail("Enter a service and a duration from 5 to 480 minutes.", 400);
       const existing = await tx.bookingService.findUnique({ where: { id: serviceId } });
       if (existing && existing.shop_id !== shopId) return fail("Service not found.", 404);
-      const values = { name: name.trim(), duration_min: duration, active };
+      if (!bookingAmount(price)) return fail("Enter a whole UGX service price.", 400);
+      const values = { name: name.trim(), duration_min: duration, active, price_ugx: price };
       await tx.bookingService.upsert({ where: { id: serviceId }, update: values,
         create: { id: serviceId, shop_id: shopId, ...values } });
       recordId = serviceId;
@@ -89,15 +96,39 @@ export async function saveBooking(db: PrismaClient, ctx: SessionContext, token: 
     } else {
       if (!id(bookingId)) return fail("Choose an appointment.", 400);
       recordId = bookingId;
-      const current = action === "create" ? null : await tx.booking.findFirst({ where: { id: bookingId, shop_id: shopId } });
+      const current = action === "create" ? null : await tx.booking.findFirst({ where: { id: bookingId, shop_id: shopId }, include: { payments: { select: { amount_ugx: true } } } });
       if (action !== "create" && (!current?.revision || !current.staff_id)) return fail("Shared appointment not found.", 404);
-      if (current && (current.status !== "scheduled" || current.revision !== command.revision)) {
+      if (current && ((current.status !== "scheduled" && !(action === "refund" && current.status === "completed")) || current.revision !== command.revision)) {
         return fail("Appointment changed. Refresh the calendar and try again.");
       }
-      if (action === "cancel" || action === "complete") {
-        await tx.booking.update({ where: { id: bookingId }, data: {
-          status: action === "cancel" ? "cancelled" : "completed", revision: { increment: 1 },
-        } });
+      if (action === "price" || action === "payment" || action === "refund" || action === "cancel" || action === "complete") {
+        if (!current) return fail("Shared appointment not found.", 404);
+        const paid = bookingPaid(current.payments);
+        if (action === "price") {
+          if (current.price_ugx !== null || !bookingAmount(command.price)) return fail("Set the original agreed price once, in whole UGX.");
+          await tx.booking.update({ where: { id: bookingId }, data: { price_ugx: command.price, revision: { increment: 1 } } });
+        } else if (action === "payment" || action === "refund") {
+          const { amount, reference } = command;
+          if (current.price_ugx === null) return fail("Set the agreed price first.");
+          if (!bookingAmount(amount) || amount === 0 || typeof reference !== "string" || !reference.trim() ||
+              reference.length > 120 || /[\x00-\x1f\x7f]/.test(reference) || command.confirmed !== true) {
+            return fail("Confirm the external transaction and enter its reference and a positive whole UGX amount.", 400);
+          }
+          const limit = action === "refund" ? paid : current.price_ugx - paid;
+          if (amount > limit) return fail(action === "refund" ? "Refund exceeds recorded net payments." : "Payment exceeds the balance due.");
+          await tx.bookingPayment.create({ data: { id: eventId, booking_id: bookingId,
+            amount_ugx: action === "refund" ? -amount : amount, reference: reference.trim() } });
+          await tx.booking.update({ where: { id: bookingId }, data: { revision: { increment: 1 } } });
+        } else {
+          if (action === "cancel" && paid !== 0) return fail("Record the remaining external refund before cancelling.");
+          if (action === "complete" && (current.price_ugx === null || paid !== current.price_ugx)) {
+            return fail("Settle the agreed service balance before completing the appointment.");
+          }
+          await tx.booking.update({ where: { id: bookingId }, data: {
+            status: action === "cancel" ? "cancelled" : "completed",
+            completed_at: action === "complete" ? new Date() : null, revision: { increment: 1 },
+          } });
+        }
       } else {
         const assigned = await tx.user.findFirst({ where: { id: typeof staffId === "string" ? staffId : "", ...inBranch(ctx.businessId, shopId) },
           select: { id: true, name: true } });
@@ -128,7 +159,7 @@ export async function saveBooking(db: PrismaClient, ctx: SessionContext, token: 
               phone.length > 30 || !/^[+0-9 ()-]*$/.test(phone)) return fail("Check the customer's name and phone.", 400);
           await tx.booking.create({ data: { ...values, id: bookingId, shop_id: shopId, revision: 1,
             service_id: service!.id, service_name: service!.name, duration_min: duration,
-            customer_name: name.trim(), customer_phone: phone.trim() } });
+            price_ugx: service!.price_ugx, customer_name: name.trim(), customer_phone: phone.trim() } });
         }
       }
     }

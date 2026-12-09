@@ -5,6 +5,7 @@ import { db } from "../../lib/db";
 import { ownerContext } from "../../lib/dashboard/access";
 import { ugx } from "../../lib/money";
 import { getDeviceToken, syncNow } from "../../lib/sync";
+import { bookingPaid } from "../../lib/commerce/booking-payments";
 import type { customerHistory } from "../../lib/platform/customer-history";
 
 const dateLabel = (value: Date | string) => new Date(String(value)).toLocaleDateString("en-UG", { timeZone: "Africa/Kampala" });
@@ -133,7 +134,16 @@ export function CustomerHistoryPanel({ shopId, customerId }: { shopId: string; c
         {history.orders.length ? history.orders.map(order => <p key={order.id} className="break-words text-sm">{dateLabel(order.created_at)} · {ugx(order.total)} · {order.status} · {order.id}</p>)
           : <p className="text-sm">No storefront orders linked.</p>}
         <h3 className="font-bold">Service appointments</h3>
-        {[...history.bookings, ...localBookings].map(booking => <p key={booking.id} className="text-sm">
+        {history.bookings.map(booking => <div key={booking.id} className="space-y-1 text-sm">
+          <p>{booking.service_name} · {dateLabel(booking.scheduled_at)} · {booking.status}
+            {booking.completed_at && <> · Completed {dateLabel(booking.completed_at)}</>}
+            {booking.price_ugx !== null && <> · Price {ugx(booking.price_ugx)} · Net paid {ugx(bookingPaid(booking.payments))}</>}
+          </p>
+          {booking.payments.map(entry => <p className="break-words" key={entry.id}>
+            {entry.amount_ugx < 0 ? "Refund" : "Payment"} {ugx(Math.abs(entry.amount_ugx))} · {entry.reference}
+          </p>)}
+        </div>)}
+        {localBookings.map(booking => <p key={booking.id} className="text-sm">
           {booking.service_name} · {String(booking.scheduled_at).slice(0, 16).replace("T", " ")} · {booking.status}
         </p>)}
         {!history.bookings.length && !localBookings.length && <p className="text-sm">No appointments linked.</p>}
