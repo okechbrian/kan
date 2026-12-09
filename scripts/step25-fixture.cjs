@@ -113,6 +113,7 @@ async function main() {
     await db.$transaction(async tx => {
       await tx.storeOrder.deleteMany({ where: scope });
       await tx.storefront.deleteMany({ where: scope });
+      await tx.merchantProfile.deleteMany({ where: scope });
       await tx.tender.deleteMany({ where: { sale: scope } });
       await tx.saleLine.deleteMany({ where: { sale: scope } });
       await tx.sale.deleteMany({ where: scope });

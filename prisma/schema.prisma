@@ -327,6 +327,7 @@ model MerchantProfile {
   category   String
   town       String
   active     Boolean  @default(true)
+  revision   Int      @default(0)
   created_at DateTime @default(now())
 
   shop Shop @relation(fields: [shop_id], references: [id])

@@ -5,7 +5,7 @@ import { StatusBadge } from "../site/StatusBadge";
 const CHANNELS = [
   { name: "Online store", state: "now" as const },
   { name: "Product and catalogue sharing", state: "now" as const },
-  { name: "Discover merchants", state: "soon" as const },
+  { name: "Discover merchants", state: "now" as const },
 ];
 
 export function ChannelsPanel() {
@@ -43,12 +43,13 @@ export function ChannelsPanel() {
 
       <EmptyPanel
         title="Discover merchants"
-        message="Browse the preview directory of shops on this device."
-        state="soon"
+        message="Browse public storefronts or manage this branch’s directory listing."
+        state="now"
         action={
-          <Link href="/discover" className="btn-secondary text-sm">
-            Open directory
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/discover" className="btn-secondary min-h-[44px] text-sm">Open directory</Link>
+            <Link href="/app/store#merchant-directory" className="btn-secondary min-h-[44px] text-sm">Manage listing</Link>
+          </div>
         }
       />
     </div>

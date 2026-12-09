@@ -378,7 +378,7 @@ Attendant never sees `/home`.
 
 ## 21. Channels — `/app/channels` and `/discover` (R6)
 
-- `/app/channels`: manage catalogue sharing and open the WooCommerce inbox. Discover Merchants remains coming soon. The branch order view shows shared-link attribution and imported WooCommerce orders in their own section.
+- `/app/channels`: manage catalogue sharing and open the WooCommerce inbox or Discover merchants. The owner configures the branch directory listing in Online store. Anonymous visitors use `/discover` to find published storefronts by name, category and town.
 - `/discover`: public preview directory with search over shops on this device; each result links to its `/shop/[slug]` storefront; `Coming soon` badge explains the public directory opens with cloud sync.
 - Empty: `No shops match yet. Add a shop on the till to see it here.`
 

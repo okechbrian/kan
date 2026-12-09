@@ -3,7 +3,7 @@ import { buildShareLink, buildSocialPost, sharedStorePath, sharedStoreSource } f
 import { parseCheckout } from "../src/lib/store/checkout";
 import { DELIVERY_BANDS } from "../src/lib/store/cart";
 import { syncPlan, unifiedOrders } from "../src/lib/channels/marketplace";
-import { searchMerchants, merchantHref, type DirectoryMerchant } from "../src/lib/channels/directory";
+import { directoryFilters, directoryTown, searchMerchants, merchantHref, type DirectoryMerchant } from "../src/lib/channels/directory";
 import type { PublicListing } from "../src/lib/store/catalogue";
 
 const listings: PublicListing[] = [
@@ -90,6 +90,16 @@ describe("Kan R6 — marketplace connector", () => {
 });
 
 describe("Kan R6 — merchant directory", () => {
+  it("normalizes public filters and rejects invalid categories and town markup", () => {
+    expect(directoryFilters({ q: "  Soap ", town: " Nateete ", category: "groceries", page: "2" }))
+      .toEqual({ q: "Soap", town: "Nateete", category: "groceries", page: 2 });
+    expect(directoryFilters({ category: "constructor", town: ["Nateete", "Kira"], page: "0" }))
+      .toEqual({ q: "", town: "", category: undefined, page: 1 });
+    expect(directoryTown("  Hoima  City ")).toBe("Hoima City");
+    expect(directoryTown("<Kampala>")).toBeNull();
+    expect(directoryTown("0000000")).toBeNull();
+  });
+
   it("filters by query, category and town", () => {
     expect(searchMerchants(merchants, { q: "kira" }).map((m) => m.id)).toEqual(["2"]);
     expect(searchMerchants(merchants, { category: "groceries" }).map((m) => m.id)).toEqual(["1"]);

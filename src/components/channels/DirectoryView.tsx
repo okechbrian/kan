@@ -1,72 +1,55 @@
-"use client";
-
-import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { db } from "../../lib/db";
-import { searchMerchants, type DirectoryMerchant } from "../../lib/channels/directory";
-import { slugifyShop } from "../../lib/store/catalogue";
-import { StatusBadge } from "../site/StatusBadge";
+import { directoryFilters, MERCHANT_CATEGORIES, merchantHref } from "../../lib/channels/directory";
+import type { readMerchantDirectory } from "../../lib/platform/merchant-directory";
 
-export function DirectoryView() {
-  const [merchants, setMerchants] = useState<DirectoryMerchant[]>([]);
-  const [query, setQuery] = useState("");
+type Filters = ReturnType<typeof directoryFilters>;
+type Directory = Awaited<ReturnType<typeof readMerchantDirectory>>;
 
-  useEffect(() => {
-    async function load() {
-      const shops = await db.shops.toArray();
-      setMerchants(
-        shops.map((shop) => ({
-          id: shop.id,
-          name: shop.name,
-          slug: slugifyShop(shop.name),
-          category: "groceries" as const,
-          town: "",
-          active: shop.active,
-        }))
-      );
-    }
-    void load();
-  }, []);
-
-  const results = useMemo(() => searchMerchants(merchants, { q: query }), [merchants, query]);
+export function DirectoryView({ filters, directory }: { filters: Filters; directory: Directory | null }) {
+  function pageHref(page: number) {
+    const query = new URLSearchParams();
+    if (filters.q) query.set("q", filters.q);
+    if (filters.category) query.set("category", filters.category);
+    if (filters.town) query.set("town", filters.town);
+    if (page > 1) query.set("page", String(page));
+    return "/discover" + (query.size ? "?" + query : "");
+  }
 
   return (
-    <div>
-      <div className="flex flex-wrap items-center gap-3">
-        <StatusBadge state="soon" />
-        <p className="text-sm text-ink/60">
-          A preview built from shops on this device. The public directory opens with cloud sync.
-        </p>
-      </div>
-      <label className="mt-6 block text-sm font-semibold text-ink">
-        Search shops
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Shop name or town"
-          className="mt-1 w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-base"
-        />
-      </label>
-      {results.length === 0 ? (
-        <p className="mt-6 rounded-2xl border border-dashed border-black/15 p-8 text-center text-sm text-ink/50">
-          No shops match yet. Add a shop on the till to see it here.
-        </p>
-      ) : (
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {results.map((merchant) => (
-            <article key={merchant.id} className="card flex flex-col gap-2">
-              <h2 className="text-lg font-bold">{merchant.name}</h2>
-              <p className="text-xs text-ink/50 capitalize">{merchant.category}</p>
-              <Link
-                href={`/shop/${merchant.slug}`}
-                className="btn-secondary mt-2 justify-center text-sm"
-              >
-                View storefront
-              </Link>
-            </article>
-          ))}
-        </div>
-      )}
+    <div className="mt-6 space-y-6">
+      <form action="/discover" className="card grid gap-3 p-4 sm:grid-cols-3 lg:grid-cols-[1fr_1fr_1fr_auto] lg:items-end">
+        <label className="min-w-0 text-sm font-semibold">
+          Shop name
+          <input className="input mt-1 min-h-[44px] w-full" name="q" defaultValue={filters.q} maxLength={80} />
+        </label>
+        <label className="min-w-0 text-sm font-semibold">
+          Category
+          <select className="input mt-1 min-h-[44px] w-full" name="category" defaultValue={filters.category ?? ""}>
+            <option value="">All categories</option>
+            {Object.entries(MERCHANT_CATEGORIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        <label className="min-w-0 text-sm font-semibold">
+          Town
+          <input className="input mt-1 min-h-[44px] w-full" name="town" defaultValue={filters.town} maxLength={60} />
+        </label>
+        <button className="btn-primary min-h-[44px] justify-center">Search shops</button>
+      </form>
+      {!directory && <p className="card p-4" role="status">The directory is temporarily unavailable. Try again shortly.</p>}
+      {directory?.merchants.length === 0 && <p className="card p-4">No published shops match. Try another name, category or town.</p>}
+      {directory && directory.merchants.length > 0 && <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {directory.merchants.map(merchant => <li key={merchant.slug} className="card flex min-w-0 flex-col gap-2 p-4">
+          <h2 className="break-words text-lg font-bold">{merchant.name}</h2>
+          <p className="break-words text-sm text-ink/75">{MERCHANT_CATEGORIES[merchant.category]} · {merchant.town}</p>
+          <Link className="btn-secondary mt-auto min-h-[44px] self-start text-sm" href={merchantHref(merchant)}>
+            View storefront
+          </Link>
+        </li>)}
+      </ul>}
+      {directory && (filters.page > 1 || directory.more) && <nav className="flex flex-wrap items-center gap-3" aria-label="Directory pages">
+        {filters.page > 1 && <Link className="btn-secondary min-h-[44px]" href={pageHref(filters.page - 1)}>Previous</Link>}
+        {directory.more && <Link className="btn-secondary min-h-[44px]" href={pageHref(filters.page + 1)}>Next</Link>}
+      </nav>}
     </div>
   );
 }
