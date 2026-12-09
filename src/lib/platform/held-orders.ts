@@ -6,6 +6,8 @@ import {authenticateTillActor} from "../till-auth";
 import {applySyncBatch,deviceIdentity,SyncError,SYNC_TRANSACTION_OPTIONS} from "../server-sync";
 import {allocateBatches,batchBalance} from "../commerce/batch-ledger";
 import {parseHeldCommand,currentHeldQuote,heldTotal,heldSaleMutations,type HeldManifest,type HeldOverride,type HeldSaleSlice} from "../commerce/held-orders";
+import {loyaltyDiscount} from "../commerce/loyalty";
+import {loyaltyBalance,loyaltyRedemptionAction} from "./loyalty";
 type Tx=Prisma.TransactionClient;
 const actions=['held.create','held.edit','held.invoice','held.cancel','held.checkout'];
 function fail(message:string,status=409):never{throw new PlatformError(message,status);}
@@ -29,6 +31,18 @@ export async function heldCheckoutQuote(tx:Tx,ctx:SessionContext,order:any,overr
  const allocations=slices.map(s=>{const lot=batches.find(b=>b.id===s.batchId);return {productId:s.productId,quantity:s.qty,batchCode:lot?.batch_code??'Unallocated',location:lot?.warehouse?.name??'Till / unassigned',estimated:!lot||lot.cost_estimated};});
  return {lines,total,reviewHash:hash([order.id,order.revision,lines]),warnings,allocations,slices};
 }
+async function checkoutQuote(tx:Tx,ctx:SessionContext,order:any,command:ReturnType<typeof parseHeldCommand>,when:string){
+ if(!command.loyalty)return heldCheckoutQuote(tx,ctx,order,command.overrides,when);
+ const person=await customer(tx,command.customerId??order.customer_id,order.shop_id);
+ if(!person||person.id!==order.customer_id)fail('Save this order with its loyalty customer before redeeming points');
+ if(await loyaltyBalance(tx,ctx.businessId,order.shop_id,person.id)<command.loyalty.points)fail('The customer has insufficient loyalty points');
+ const standard=await heldCheckoutQuote(tx,ctx,order,[],when);
+ const selected=standard.lines.find(line=>line.productId===command.loyalty!.productId);
+ const reduction=selected&&loyaltyDiscount(command.loyalty.points,selected.qty,selected.unitPrice,standard.total);
+ if(!selected||reduction==null)fail('Choose points that split evenly across the product quantity and leave a positive checkout total');
+ const quote=await heldCheckoutQuote(tx,ctx,order,[{productId:selected.productId,unitPrice:selected.unitPrice-reduction,reason:'Loyalty points redemption'}],when);
+ return {...quote, loyalty:command.loyalty, reviewHash:hash([quote.reviewHash,person.id,command.loyalty])};
+}
 export async function mutateHeldOrder(db:PrismaClient,ctx:SessionContext,token:string,deviceToken:string|null,input:unknown){
  let c;try{c=parseHeldCommand(input);}catch(e){throw new PlatformError(e instanceof Error?e.message:'Invalid order command',400);}const fingerprint=hash(c),auditId='held-command:'+c.id;
  const result=await db.$transaction(async tx=>{
@@ -42,7 +56,7 @@ export async function mutateHeldOrder(db:PrismaClient,ctx:SessionContext,token:s
    await tx.heldOrder.create({data:{id:c.heldId,business_id:ctx.businessId,shop_id:c.shopId,reference:c.reference,customer_id:person?.id??null,customer_name:person?.name??'',customer_phone:person?.phone??'',manifest:m as any,created_by:auth.actor.id,note:c.note}});metadata={...metadata,manifest:m,customer:{id:person?.id??null,name:person?.name??'',phone:person?.phone??''},revision:1};
   }else{
    const order=await selected(tx,ctx,c.shopId,c.heldId);if(order.revision!==c.revision)fail('Order changed. Refresh before continuing.');if(!['held','invoiced'].includes(order.status))fail(order.status==='completed'?'Order already completed; view its linked sale':'Order is cancelled');
-   if(c.action==='preview'){const quote=await heldCheckoutQuote(tx,ctx,order,c.overrides);const {slices:unused,...publicQuote}=quote;void unused;return {heldId:order.id,quote:publicQuote};}
+   if(c.action==='preview'){const quote=await checkoutQuote(tx,ctx,order,c,new Date().toISOString());const {slices:unused,...publicQuote}=quote;void unused;return {heldId:order.id,quote:publicQuote};}
    const update:any={revision:{increment:1},updated_at:new Date()};
    if(c.action==='edit'){
     if(order.status!=='held')fail('Issued invoice is immutable; cancel it and create a new order');const person=await customer(tx,c.customerId,c.shopId),products=await tx.product.findMany({where:{shop_id:c.shopId,id:{in:c.lines.map(l=>l.productId)}}});const lines=pure(()=>currentHeldQuote(c.lines,products,ctx.businessId,c.shopId));pure(()=>heldTotal(lines));const m={version:1,lines};Object.assign(update,{manifest:m,customer_id:person?.id??null,customer_name:person?.name??'',customer_phone:person?.phone??'',note:c.note});metadata={...metadata,before:order.manifest,beforeCustomer:{id:order.customer_id,name:order.customer_name,phone:order.customer_phone},manifest:m,customer:{id:person?.id??null,name:person?.name??'',phone:person?.phone??''}};
@@ -52,9 +66,13 @@ export async function mutateHeldOrder(db:PrismaClient,ctx:SessionContext,token:s
    else if(c.action==='checkout'){
     const person=await customer(tx,c.customerId??order.customer_id,c.shopId);if(order.status==='invoiced'&&person?.id!==order.customer_id)fail('Use the invoice customer or cancel and create a new order');
     const shift=await tx.shift.findUnique({where:{id:c.shiftId}});if(!shift||shift.shop_id!==c.shopId||shift.status!=='open')fail('Open and sync this branch till before checkout');
-    const when=new Date().toISOString(),quote=await heldCheckoutQuote(tx,ctx,order,c.overrides,when);if(quote.reviewHash!==c.reviewHash)fail('Prices changed. Refresh and review current checkout prices.');
+    const when=new Date().toISOString(),quote=await checkoutQuote(tx,ctx,order,c,when);if(quote.reviewHash!==c.reviewHash)fail('Prices changed. Refresh and review current checkout prices.');
     const posting=pure(()=>heldSaleMutations({heldId:order.id,shopId:c.shopId,shiftId:shift.id,userId:auth.actor.id,customerId:person?.id??null,lines:quote.slices,tenders:c.tenders,when,note:'Held order '+order.reference}));
     const acknowledged=await applySyncBatch(tx,{businessId:ctx.businessId,shopId:c.shopId,deviceId:device!.deviceId,actor:auth.actor,authorizedHeldSaleId:posting.saleId},posting.rows);if(acknowledged.length!==posting.rows.length)fail("Checkout did not acknowledge its complete ledger");
+    if(c.loyalty){
+     await tx.auditEvent.create({data:{id:'loyalty:'+posting.saleId,business_id:ctx.businessId,account_id:ctx.accountId,
+      action:loyaltyRedemptionAction,target_type:'sale',target_id:posting.saleId,metadata:JSON.stringify({...c.loyalty})}});
+    }
     saleId=posting.saleId;Object.assign(update,{status:'completed',customer_id:person?.id??null,customer_name:person?.name??'',customer_phone:person?.phone??''});metadata={...metadata,saleId,finalLines:quote.lines,total:posting.total,warnings:quote.warnings};
    }
    await tx.heldOrder.update({where:{id:order.id},data:update});metadata.revision=order.revision+1;

@@ -3,8 +3,9 @@ export type HeldLine={productId:string;qty:number};
 export type HeldQuoteLine=HeldLine&{name:string;unit:string;skuCode:string;unitPrice:number;pricing:string};
 export type HeldManifest={version:1;lines:HeldQuoteLine[]};
 export type HeldOverride={productId:string;unitPrice:number;reason:string};
+export type HeldLoyalty={productId:string;points:number};
 export type HeldTender={method:"cash"|"mtn_momo"|"airtel_money"|"credit";amount:number;amountTendered?:number};
-export type HeldCommand={id:string;shopId:string;heldId:string;action:"create"|"edit"|"invoice"|"cancel"|"preview"|"checkout";revision:number;reference:string;note:string;customerId:string|null;lines:HeldLine[];overrides:HeldOverride[];tenders:HeldTender[];shiftId:string;reviewHash:string;confirmed:boolean};
+export type HeldCommand={id:string;shopId:string;heldId:string;action:"create"|"edit"|"invoice"|"cancel"|"preview"|"checkout";revision:number;reference:string;note:string;customerId:string|null;lines:HeldLine[];overrides:HeldOverride[];tenders:HeldTender[];shiftId:string;reviewHash:string;confirmed:boolean;loyalty?:HeldLoyalty};
 export function heldTotal(lines:{qty:number;unitPrice:number}[]){let total=0;for(const l of lines){if(!Number.isSafeInteger(l.qty)||l.qty<1||l.qty>2147483647)throw new Error("Quantity must be a positive whole number");total+=l.qty*pricingMoney(l.unitPrice);if(!Number.isSafeInteger(total)||total>2147483647)throw new Error("Order total exceeds the supported UGX range");}if(total<=0)throw new Error("Order needs a positive total");return total;}
 export function parseHeldCommand(input:unknown):HeldCommand{
  const b=input as any;if(!b||!["create","edit","invoice","cancel","preview","checkout"].includes(b.action))throw new Error("Invalid held order action");const action=b.action as HeldCommand['action'];const revision=action==='create'?0:b.revision;if(!Number.isSafeInteger(revision)||revision<0||revision>2147483646)throw new Error("Invalid held order revision");
@@ -14,6 +15,13 @@ export function parseHeldCommand(input:unknown):HeldCommand{
  if(['create','edit'].includes(action)){if(!Array.isArray(b.lines)||!b.lines.length||b.lines.length>20)throw new Error("Choose 1 to 20 products");c.lines=b.lines.map((l:any)=>{if(!Number.isSafeInteger(l.qty)||l.qty<1||l.qty>2147483647)throw new Error("Quantity must be a positive whole number");return {productId:pricingId(l.productId),qty:l.qty};});if(new Set(c.lines.map(l=>l.productId)).size!==c.lines.length)throw new Error("Choose each product once");}
  if(['preview','checkout'].includes(action)){if(b.overrides!==undefined&&!Array.isArray(b.overrides)||b.overrides?.length>20)throw new Error("Invalid owner prices");c.overrides=(b.overrides??[]).map((o:any)=>({productId:pricingId(o.productId),unitPrice:pricingMoney(o.unitPrice),reason:pricingText(o.reason)}));if(new Set(c.overrides.map(o=>o.productId)).size!==c.overrides.length)throw new Error("Duplicate owner price");}
  if(action==='checkout'){if(!c.confirmed)throw new Error("Confirm all listed goods are being issued");if(!/^[a-f0-9]{64}$/.test(c.reviewHash))throw new Error("Review current checkout prices first");if(!Array.isArray(b.tenders)||!b.tenders.length||b.tenders.length>20)throw new Error("Choose a payment method");c.tenders=b.tenders.map((t:any)=>{if(!['cash','mtn_momo','airtel_money','credit'].includes(t.method)||pricingMoney(t.amount)<=0)throw new Error("Invalid payment");return {method:t.method,amount:t.amount,...(t.method==='cash'?{amountTendered:pricingMoney(t.amountTendered??t.amount)}:{})};});}
+ if (b.loyalty !== undefined) {
+  if ((action !== "preview" && action !== "checkout") || c.overrides.length ||
+      !Number.isSafeInteger(b.loyalty?.points) || b.loyalty.points <= 0 || b.loyalty.points > 214748364) {
+   throw new Error("Choose valid points and use current prices for loyalty checkout.");
+  }
+  c.loyalty = { productId: pricingId(b.loyalty.productId), points: b.loyalty.points };
+ }
  return c;
 }
 export function currentHeldQuote(lines:(HeldLine&{unit?:string})[],products:{id:string;shop_id:string;active:boolean;name:string;unit:string;sku_code?:string;selling_price:number;promotion?:string}[],businessId:string,shopId:string,overrides:HeldOverride[]=[],when=new Date().toISOString()):HeldQuoteLine[]{

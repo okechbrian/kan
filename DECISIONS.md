@@ -169,3 +169,7 @@ Wrote vision, domain, three approaches, working method, implementation draft.
 ### D79 Customer profiles and history
 
 The owner confirmed explicit customer-approved links for storefront orders and bookings, owner-only customer exports, and owner review of deletion requests. Outstanding deni and required transaction records are preserved. The seven real shop days, Resend and Steps 21–24 remain pending.
+
+### D80 Loyalty rates and online redemption
+
+Earn one point for each UGX 1,000 of eligible completed merchandise spend after returns. Existing branch sales linked to the customer count. Each point is worth UGX 10 off a connected held-order checkout. The discount applies to one selected product and splits evenly across its quantity in whole UGX. The checkout total stays positive. Returns reduce earned points, and a full merchandise refund or void restores redeemed points. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

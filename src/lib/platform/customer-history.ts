@@ -4,6 +4,7 @@ import { SYNC_TRANSACTION_OPTIONS, deviceIdentity } from "../server-sync";
 import { authenticateTillActor } from "../till-auth";
 import { owner, branch } from "./suppliers";
 import { PlatformError, type SessionContext } from "./service";
+import { loyaltyBalance } from "./loyalty";
 
 const identifier = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9:_-]{1,128}$/.test(value);
@@ -75,7 +76,7 @@ export async function customerHistory(db: PrismaClient, ctx: SessionContext, tok
       select: { action: true, metadata: true },
     });
     const ids = (kind: string) => links.filter(link => link.action === "customer.link." + kind).map(link => link.metadata);
-    const [sales, orders, bookings, marketingConsent, deletionReview] = await Promise.all([
+    const [sales, orders, bookings, marketingConsent, deletionReview, loyaltyPoints] = await Promise.all([
       tx.sale.findMany({ where: { ...scope, store_order: null }, orderBy: { created_at: "desc" },
         select: { id: true, total: true, status: true, created_at: true, sale_lines: { select: { product: { select: { name: true } }, qty: true, line_total: true } } } }),
       tx.storeOrder.findMany({ where: { shop_id: shopId, id: { in: ids("store") } }, orderBy: { created_at: "desc" },
@@ -84,9 +85,10 @@ export async function customerHistory(db: PrismaClient, ctx: SessionContext, tok
         select: { id: true, service_name: true, deposit_ugx: true, status: true, scheduled_at: true } }),
       latest(["customer.consent"]),
       latest(deletionActions),
+      loyaltyBalance(tx, ctx.businessId, shopId, customerId),
     ]);
     return { history: { customer: { id: customer.id, name: customer.name, phone: customer.phone, notes: customer.notes },
-      balance, ledger, sales, orders, bookings, marketingConsent, deletionReview } };
+      balance, ledger, sales, orders, bookings, marketingConsent, deletionReview, loyaltyPoints } };
   }, SYNC_TRANSACTION_OPTIONS);
   if (result.denied) throw new PlatformError(result.denied.error, result.denied.status);
   return result.history;

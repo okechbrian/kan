@@ -112,6 +112,7 @@ export function CustomerHistoryPanel({ shopId, customerId }: { shopId: string; c
       {feedback && <p role="status" className="break-words text-sm">{feedback}</p>}
       {history && <div className="space-y-3">
         <h3 className="break-words font-bold">{history.customer.name}</h3>
+        <p className="font-bold">Loyalty balance {history.loyaltyPoints} points</p>
         <p className="font-bold">Deni owed {ugx(history.balance)}</p>
         {history.ledger.length > 0 && <details>
           <summary className="min-h-11 cursor-pointer font-bold">Deni activity</summary>
