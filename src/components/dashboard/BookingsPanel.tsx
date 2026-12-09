@@ -34,7 +34,7 @@ export function BookingsPanel() {
 
   async function handleCreate(event: FormEvent) {
     event.preventDefault();
-    await ownerContext(shopId);
+    const actor = await ownerContext(shopId);
     setFeedback("");
     const duration = Number(durationMin || "30");
     const deposit = Number(depositUgx || "0");
@@ -49,6 +49,7 @@ export function BookingsPanel() {
     await db.bookings.add({
       id: generateId(),
       shop_id: shopId,
+      user_id: actor.userId,
       customer_name: customerName.trim(),
       customer_phone: customerPhone.trim(),
       service_name: serviceName.trim(),
@@ -71,8 +72,9 @@ export function BookingsPanel() {
   }
 
   async function updateStatus(id: string, status: BookingRecord["status"]) {
-    await ownerContext(shopId);
-    await db.bookings.update(id, { status });
+    const actor = await ownerContext(shopId);
+    await db.bookings.where("shop_id").equals(shopId).filter(booking => booking.id === id)
+      .modify({ status, status_user_id: actor.userId, status_at: new Date().toISOString() });
     await load();
   }
 

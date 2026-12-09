@@ -173,3 +173,7 @@ The owner confirmed explicit customer-approved links for storefront orders and b
 ### D80 Loyalty rates and online redemption
 
 Earn one point for each UGX 1,000 of eligible completed merchandise spend after returns. Existing branch sales linked to the customer count. Each point is worth UGX 10 off a connected held-order checkout. The discount applies to one selected product and splits evenly across its quantity in whole UGX. The checkout total stays positive. Returns reduce earned points, and a full merchandise refund or void restores redeemed points. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D81 Staff activity and targets
+
+Owners track monthly branch targets in whole UGX against gross completed sales, with voided sales excluded. Periods use Uganda time. Source records identify the staff member when available. PIN sign-ins, bookings and production recorded on a till are visible on that device. Cloud storefront transitions and targets require owner access. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

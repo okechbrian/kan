@@ -1,6 +1,7 @@
 import { db, type User } from "./db";
 import { setSyncProof, signOutCloudOwner } from "./sync-proof";
 import { hasPermission, type Permission } from "./platform/access";
+import { generateId } from "./uuid";
 
 const USER_KEY = "duuka_user_id";
 const SHOP_KEY = "duuka_shop_id";
@@ -73,6 +74,10 @@ export async function setSession(
   localStorage.setItem(SHOP_KEY, shopId);
   const user = await db.users.get(userId);
   if (user) {
+    if (pin) {
+      await db.staff_sign_ins.add({ id: generateId(), shop_id: shopId, user_id: userId, created_at: new Date().toISOString() })
+        .catch(() => undefined);
+    }
     localStorage.setItem(ROLE_KEY, user.role);
     if (user.role !== "owner" && typeof navigator !== "undefined" && navigator.onLine) void signOutCloudOwner();
   }

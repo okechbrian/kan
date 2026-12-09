@@ -161,7 +161,7 @@ export async function fulfilStoreOrder(db: PrismaClient, ctx: SessionContext, to
     } });
     await tx.auditEvent.create({ data: {
       id: eventId, business_id: ctx.businessId, account_id: ctx.accountId, action: "store-order." + to,
-      target_type: "store_order", target_id: order.id, metadata: JSON.stringify({ fingerprint, note, returned: returned === true, saleId }),
+      target_type: "store_order", target_id: order.id, metadata: JSON.stringify({ fingerprint, note, returned: returned === true, saleId, actorId: auth.actor.id }),
     } });
     return { orderId, replayed: false };
   }, SYNC_TRANSACTION_OPTIONS).catch(error => {

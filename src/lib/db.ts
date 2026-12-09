@@ -273,6 +273,9 @@ export interface BookingRecord {
   id: string;
   shop_id: string;
   customer_id?: string;
+  user_id?: string;
+  status_user_id?: string;
+  status_at?: string;
   customer_name: string;
   customer_phone: string;
   service_name: string;
@@ -287,6 +290,7 @@ export interface BookingRecord {
 export interface ProductionRunRecord {
   id: string;
   shop_id: string;
+  user_id?: string;
   product_name: string;
   batch_code: string;
   qty_produced: number;
@@ -308,6 +312,13 @@ export interface StoreOrderRecord {
   delivery_fee: number;
   total: number;
   status: "pending" | "confirmed" | "dispatched" | "delivered" | "cancelled";
+  created_at: string;
+}
+
+export interface StaffSignIn {
+  id: string;
+  shop_id: string;
+  user_id: string;
   created_at: string;
 }
 
@@ -336,6 +347,7 @@ export class DuukaDB extends Dexie {
   bookings!: Table<BookingRecord>;
   production_runs!: Table<ProductionRunRecord>;
   store_orders!: Table<StoreOrderRecord>;
+  staff_sign_ins!: Table<StaffSignIn>;
 
   constructor() {
     super("duuka");
@@ -373,6 +385,9 @@ export class DuukaDB extends Dexie {
       bookings: "id, shop_id, scheduled_at, status",
       production_runs: "id, shop_id, created_at",
       store_orders: "id, shop_id, status, created_at",
+    });
+    this.version(5).stores({
+      staff_sign_ins: "id, shop_id, [shop_id+created_at]",
     });
   }
 }

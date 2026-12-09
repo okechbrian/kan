@@ -36,7 +36,7 @@ export function ProductionPanel() {
 
   async function handleAdd(event: FormEvent) {
     event.preventDefault();
-    await ownerContext(shopId);
+    const actor = await ownerContext(shopId);
     setFeedback("");
     const qtyVal = Number(qtyProduced);
     const costVal = Number(costUgx || "0");
@@ -51,6 +51,7 @@ export function ProductionPanel() {
     await db.production_runs.add({
       id: generateId(),
       shop_id: shopId,
+      user_id: actor.userId,
       product_name: productName.trim(),
       batch_code: batchCode.trim() || `BATCH-${Date.now().toString(36).toUpperCase()}`,
       qty_produced: qtyVal,
