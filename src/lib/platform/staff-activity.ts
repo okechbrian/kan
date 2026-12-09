@@ -22,12 +22,17 @@ export async function readStaffActivity(db: PrismaClient, ctx: SessionContext, t
   return db.$transaction(async tx => {
     await owner(tx, ctx, token);
     await branch(tx, ctx, shopId);
-    const [targets, events] = await Promise.all([
+    const [targets, events, bookingEvents] = await Promise.all([
       tx.auditEvent.findMany({ where: { business_id: ctx.businessId, action: targetAction, target_id: shopId,
         target_type: "staff_target:" + month }, orderBy: [{ created_at: "asc" }, { id: "asc" }], select: { metadata: true } }),
       tx.auditEvent.findMany({
         where: { business_id: ctx.businessId, target_type: "store_order", action: { startsWith: "store-order." }, created_at: range },
         orderBy: [{ created_at: "desc" }, { id: "desc" }],
+        select: { id: true, action: true, target_id: true, metadata: true, created_at: true },
+      }),
+      tx.auditEvent.findMany({
+        where: { business_id: ctx.businessId, target_type: "booking",
+          action: { in: ["booking.create", "booking.move", "booking.cancel", "booking.complete"] }, created_at: range },
         select: { id: true, action: true, target_id: true, metadata: true, created_at: true },
       }),
     ]);
@@ -42,6 +47,12 @@ export async function readStaffActivity(db: PrismaClient, ctx: SessionContext, t
     }
     return {
       targets: Array.from(byUser, ([userId, amount]) => ({ userId, amount })),
+      bookings: bookingEvents.flatMap(event => {
+        const metadata = JSON.parse(event.metadata);
+        if (metadata.shopId !== shopId || !event.target_id) return [];
+        return [{ id: event.id, userId: metadata.actorId, bookingId: event.target_id,
+          action: event.action.slice("booking.".length), date: event.created_at }];
+      }),
       orders: events.flatMap(event => {
         if (!event.target_id) return [];
         const order = byId.get(event.target_id);

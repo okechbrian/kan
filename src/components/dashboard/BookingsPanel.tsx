@@ -1,221 +1,252 @@
 "use client";
 
-import { ownerRows, ownerContext } from "../../lib/dashboard/access";
-
-import { useEffect, useState, type FormEvent } from "react";
-import { CalendarCheck } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { db, type BookingRecord } from "../../lib/db";
-import { ugx } from "../../lib/money";
-import { generateId } from "../../lib/uuid";
-import { DataTable, Input } from "../ui";
-import { StatusBadge } from "../site/StatusBadge";
+import { ownerContext } from "../../lib/dashboard/access";
+import { bookingDay, ugandaDay } from "../../lib/commerce/booking-time";
+import { getDeviceToken } from "../../lib/sync";
+
+type Service = { id: string; name: string; duration_min: number; active: boolean };
+type Appointment = { id: string; customer_name: string; customer_phone: string; service_name: string;
+  scheduled_at: string; duration_min: number; status: string; staff_id: string | null; staff_name: string; revision: number };
+type Calendar = {
+  staff: { id: string; name: string }[]; services: Service[]; bookings: Appointment[];
+  hours: { user_id: string; weekday: number; opens: number; closes: number }[];
+};
+const blankService = { id: "", name: "", duration_min: 30, active: true };
+const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const clock = (minutes: number) =>
+  String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+const timeLabel = (value: string) => new Date(value).toLocaleTimeString("en-GB", {
+  timeZone: "Africa/Kampala", hour: "2-digit", minute: "2-digit",
+});
+
+async function request(query: string, options?: RequestInit) {
+  const response = await fetch("/api/platform/bookings" + query, {
+    cache: "no-store", signal: AbortSignal.timeout(50000), ...options,
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(String(result.error ?? "The booking calendar is unavailable.").replaceAll("_", " "));
+  return result;
+}
 
 export function BookingsPanel() {
-  const [bookings, setBookings] = useState<BookingRecord[]>([]);
-  const [shopId, setShopId] = useState("default-shop");
+  const [day, setDay] = useState(ugandaDay());
+  const [data, setData] = useState<Calendar | null>(null);
+  const [local, setLocal] = useState<BookingRecord[]>([]);
+  const [service, setService] = useState<Service>(blankService);
+  const [hoursFor, setHoursFor] = useState("");
+  const [weekday, setWeekday] = useState(1);
+  const [opens, setOpens] = useState("09:00");
+  const [closes, setCloses] = useState("17:00");
+  const [staffId, setStaffId] = useState("");
+  const [serviceId, setServiceId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [serviceName, setServiceName] = useState("");
-  const [staffName, setStaffName] = useState("");
-  const [scheduledAt, setScheduledAt] = useState("");
-  const [durationMin, setDurationMin] = useState("45");
-  const [depositUgx, setDepositUgx] = useState("0");
-  const [feedback, setFeedback] = useState("");
+  const [time, setTime] = useState("09:00");
+  const [moving, setMoving] = useState<Appointment | null>(null);
+  const [pin, setPin] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Record<string, unknown> | null>(null);
 
-  async function load() {
-    const [shops, rows] = await Promise.all([ownerRows(db.shops), ownerRows(db.bookings)]);
-    setShopId(shops[0]?.id ?? "default-shop");
-    setBookings(rows.sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at)));
-  }
+  const loadId = useRef(0);
+  const load = useCallback(async () => {
+    const version = ++loadId.current;
+    const actor = await ownerContext();
+    const earlier = await db.bookings.where("shop_id").equals(actor.shopId).toArray();
+    if (version === loadId.current) setLocal(earlier);
+    const next: Calendar = await request("?" + new URLSearchParams({ shop: actor.shopId, day }));
+    if (version === loadId.current) setData(next);
+  }, [day]);
 
   useEffect(() => {
-    void load();
-  }, []);
+    setData(null);
+    void load().catch(error => setMessage(error.message));
+  }, [load]);
 
-  async function handleCreate(event: FormEvent) {
-    event.preventDefault();
-    const actor = await ownerContext(shopId);
-    setFeedback("");
-    const duration = Number(durationMin || "30");
-    const deposit = Number(depositUgx || "0");
-    if (!customerName.trim() || !serviceName.trim() || !scheduledAt) {
-      setFeedback("Customer name, service and appointment date/time are required.");
-      return;
+  async function save(command: Record<string, unknown>, retry = false) {
+    setBusy(true);
+    setMessage("");
+    try {
+      const actor = await ownerContext();
+      const device = getDeviceToken();
+      if (!device) throw new Error("Pair this branch's till before changing its calendar.");
+      const body = retry ? command : { ...command, shopId: actor.shopId, requestId: crypto.randomUUID() };
+      if (body.shopId !== actor.shopId) throw new Error("Select the original branch before retrying.");
+      setPending(body);
+      let response: Response;
+      try {
+        response = await fetch("/api/platform/bookings", {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + device },
+          body: JSON.stringify({ ...body, actor: { id: actor.userId, pin } }), signal: AbortSignal.timeout(50000),
+        });
+      } catch {
+        throw new Error("Request outcome is unknown. Retry the same action.");
+      }
+      if (response.status < 500) setPending(null);
+      const result = await response.json();
+      if (!response.ok) throw new Error(String(result.error ?? "The calendar could not be saved.").replaceAll("_", " "));
+      setMessage("Calendar saved.");
+      if (body.action === "create" || body.action === "move") {
+        setMoving(null);
+        setCustomerName("");
+        setCustomerPhone("");
+      }
+      await load();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save the calendar.");
+    } finally {
+      setPin("");
+      setBusy(false);
     }
-    if (!Number.isInteger(duration) || duration <= 0 || !Number.isInteger(deposit) || deposit < 0) {
-      setFeedback("Duration and deposit (UGX) must be non-negative integers.");
-      return;
-    }
-    await db.bookings.add({
-      id: generateId(),
-      shop_id: shopId,
-      user_id: actor.userId,
-      customer_name: customerName.trim(),
-      customer_phone: customerPhone.trim(),
-      service_name: serviceName.trim(),
-      staff_name: staffName.trim(),
-      scheduled_at: scheduledAt,
-      duration_min: duration,
-      deposit_ugx: deposit,
-      status: "scheduled",
-      created_at: new Date().toISOString(),
-    });
-    setCustomerName("");
-    setCustomerPhone("");
-    setServiceName("");
-    setStaffName("");
-    setScheduledAt("");
-    setDurationMin("45");
-    setDepositUgx("0");
-    setFeedback("Appointment booked.");
-    await load();
   }
 
-  async function updateStatus(id: string, status: BookingRecord["status"]) {
-    const actor = await ownerContext(shopId);
-    await db.bookings.where("shop_id").equals(shopId).filter(booking => booking.id === id)
-      .modify({ status, status_user_id: actor.userId, status_at: new Date().toISOString() });
-    await load();
-  }
-
-  return (
-    <div className="space-y-6">
-      <header>
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-bold tracking-tight text-navy">
-            Bookings & appointments
-          </h1>
-          <StatusBadge state="now" />
-        </div>
-        <p className="mt-1 text-sm text-navy/65">
-          Schedule service slots, staff assignments and UGX booking deposits for salons,
-          spas, tailors and laundries.
-        </p>
-      </header>
-
-      <form onSubmit={handleCreate} className="card space-y-4">
-        <h2 className="flex items-center gap-2 text-base font-bold text-navy">
-          <CalendarCheck className="h-4 w-4" aria-hidden="true" />
-          New booking
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input
-            label="Customer name"
-            required
-            value={customerName}
-            onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="e.g. Brenda Namazzi"
-          />
-          <Input
-            label="Phone (+256)"
-            value={customerPhone}
-            onChange={(e) => setCustomerPhone(e.target.value)}
-            placeholder="0791149592"
-          />
-          <Input
-            label="Service"
-            required
-            value={serviceName}
-            onChange={(e) => setServiceName(e.target.value)}
-            placeholder="e.g. Hair braiding / Suit press"
-          />
-          <Input
-            label="Staff member"
-            value={staffName}
-            onChange={(e) => setStaffName(e.target.value)}
-            placeholder="e.g. Miriam"
-          />
-          <Input
-            label="Date & time"
-            type="datetime-local"
-            required
-            value={scheduledAt}
-            onChange={(e) => setScheduledAt(e.target.value)}
-          />
-          <Input
-            label="Duration (min)"
-            type="number"
-            min={5}
-            value={durationMin}
-            onChange={(e) => setDurationMin(e.target.value)}
-          />
-          <Input
-            label="Deposit (UGX)"
-            type="number"
-            min={0}
-            value={depositUgx}
-            onChange={(e) => setDepositUgx(e.target.value)}
-          />
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className="btn-primary text-sm">
-            Book slot
-          </button>
-          {feedback ? <p className="text-xs font-bold text-navy">{feedback}</p> : null}
-        </div>
-      </form>
-
-      <DataTable
-        rows={bookings}
-        rowKey={(b) => b.id}
-        emptyMessage="No service bookings scheduled yet."
-        columns={[
-          {
-            key: "when",
-            header: "When",
-            render: (b) => <span className="text-xs">{b.scheduled_at.replace("T", " ")}</span>,
-          },
-          {
-            key: "customer",
-            header: "Customer & service",
-            render: (b) => (
-              <div>
-                <p className="font-bold text-navy">{b.customer_name}</p>
-                <p className="text-xs text-navy/60">
-                  {b.service_name} {b.staff_name ? `· ${b.staff_name}` : ""} ({b.duration_min}m)
-                </p>
-                <p className="break-all text-xs text-navy/75">Reference {b.id}</p>
-              </div>
-            ),
-          },
-          {
-            key: "deposit",
-            header: "Deposit",
-            align: "right",
-            numeric: true,
-            render: (b) => ugx(b.deposit_ugx),
-          },
-          {
-            key: "status",
-            header: "Status",
-            render: (b) => (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded-full bg-teal-soft px-2.5 py-0.5 text-[11px] font-bold uppercase text-navy">
-                  {b.status}
-                </span>
-                {b.status === "scheduled" ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void updateStatus(b.id, "completed")}
-                      className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-teal-soft"
-                    >
-                      Complete
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void updateStatus(b.id, "cancelled")}
-                      className="rounded-lg border border-navy/15 px-2 py-1 text-[11px] font-bold text-navy hover:bg-guava-soft"
-                    >
-                      Cancel
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            ),
-          },
-        ]}
-      />
+  const ready = !!data && !busy && !pending && /^\d{4,6}$/.test(pin);
+  const activeService = data?.services.some(item => item.id === serviceId && item.active);
+  const bookingHours = data?.hours.find(row => row.user_id === staffId && row.weekday === bookingDay(day)?.weekday);
+  const selectedHours = data?.hours.find(row => row.user_id === hoursFor && row.weekday === weekday);
+  const canBook = ready && !!staffId && !!time && (moving !== null || (!!customerName.trim() && activeService));
+  return <div className="space-y-6">
+    <header><h1 className="text-3xl font-bold">Bookings & appointments</h1>
+      <p className="text-sm">Shared branch calendar · Uganda time</p></header>
+    <div className="flex flex-wrap gap-3">
+      <label className="block text-sm font-bold">Calendar date
+        <input className="input mt-1 block min-h-11" type="date" value={day} disabled={busy || !!pending}
+          onChange={event => { if (event.target.value) setDay(event.target.value); }} />
+      </label>
+      <label className="block text-sm font-bold">Owner PIN for calendar changes
+        <input className="input mt-1 block min-h-11" type="password" autoComplete="off" inputMode="numeric"
+          maxLength={6} value={pin} disabled={busy} onChange={event => setPin(event.target.value)} />
+      </label>
+      <button className="btn-secondary min-h-11 self-end" type="button" disabled={busy || !!pending}
+        onClick={() => void load().catch(error => setMessage(error.message))}>Refresh calendar</button>
+      {pending && <button className="btn-primary min-h-11 self-end" type="button" disabled={busy || !/^\d{4,6}$/.test(pin)}
+        onClick={() => void save(pending, true)}>Retry same action</button>}
     </div>
-  );
+    {message && <p role="status" className="break-words text-sm">{message}</p>}
+    {data && <>
+      <section className="card space-y-3 p-4">
+        <h2 className="text-xl font-bold">Appointments</h2>
+        {!data.bookings.length && <p className="text-sm">No appointments on this date.</p>}
+        {data.bookings.map(booking => <article key={booking.id} className="space-y-2 rounded-lg border p-3">
+          <p className="break-words font-bold">{timeLabel(booking.scheduled_at)} · {booking.customer_name} · {booking.service_name}</p>
+          <p className="break-words text-sm">{booking.staff_name || "Unassigned"} · {booking.duration_min} min · {booking.status}</p>
+          <p className="break-all text-sm">Reference {booking.id}</p>
+          {booking.status === "scheduled" && booking.revision > 0 && <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary min-h-11" disabled={busy || !!pending}
+              onClick={() => { setMoving(booking); setStaffId(booking.staff_id ?? ""); setTime(timeLabel(booking.scheduled_at)); }}>Reschedule</button>
+            <button type="button" className="btn-secondary min-h-11" disabled={!ready}
+              onClick={() => void save({ action: "complete", bookingId: booking.id, revision: booking.revision })}>Complete appointment</button>
+            <button type="button" className="btn-secondary min-h-11" disabled={!ready}
+              onClick={() => void save({ action: "cancel", bookingId: booking.id, revision: booking.revision })}>Cancel appointment</button>
+          </div>}
+        </article>)}
+      </section>
+      <section className="card space-y-3 p-4">
+        <h2 className="text-xl font-bold">{moving ? "Reschedule appointment" : "Book an appointment"}</h2>
+        {moving && <p className="text-sm">{moving.customer_name} · {moving.service_name}. Choose the new calendar date and time.</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {!moving && <>
+            <label className="block text-sm font-bold">Service
+              <select className="input mt-1 block min-h-11 w-full" value={serviceId} onChange={event => setServiceId(event.target.value)}>
+                <option value="">Choose a service</option>
+                {data.services.filter(item => item.active).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-bold">Customer name
+              <input className="input mt-1 block min-h-11 w-full" value={customerName} maxLength={100} onChange={event => setCustomerName(event.target.value)} />
+            </label>
+            <label className="block text-sm font-bold">Customer phone
+              <input className="input mt-1 block min-h-11 w-full" type="tel" value={customerPhone} maxLength={30} onChange={event => setCustomerPhone(event.target.value)} />
+            </label>
+          </>}
+          <label className="block text-sm font-bold">Appointment staff
+            <select className="input mt-1 block min-h-11 w-full" value={staffId} onChange={event => setStaffId(event.target.value)}>
+              <option value="">Choose a staff member</option>
+              {data.staff.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm font-bold">Start time on calendar date
+            <input className="input mt-1 block min-h-11 w-full" type="time" value={time} onChange={event => setTime(event.target.value)} />
+          </label>
+        </div>
+        {staffId && <p className="text-sm">{bookingHours
+          ? "Staff hours " + clock(bookingHours.opens) + " to " + clock(bookingHours.closes)
+          : "This staff member has no hours on the selected weekday."}</p>}
+        <button type="button" className="btn-primary min-h-11" disabled={!canBook || !bookingHours} onClick={() => void save(moving
+          ? { action: "move", bookingId: moving.id, revision: moving.revision, day, time, staffId }
+          : { action: "create", bookingId: crypto.randomUUID(), day, time, staffId, serviceId, customerName, customerPhone })}>
+          {moving ? "Save new appointment time" : "Confirm appointment"}
+        </button>
+        {moving && <button type="button" className="btn-secondary min-h-11" onClick={() => setMoving(null)}>Stop rescheduling</button>}
+      </section>
+      <section className="card space-y-3 p-4">
+        <h2 className="text-xl font-bold">Service catalogue</h2>
+        <label className="block text-sm font-bold">Edit service
+          <select className="input mt-1 block min-h-11 w-full" value={service.id} onChange={event =>
+            setService(data.services.find(item => item.id === event.target.value) ?? blankService)}>
+            <option value="">Add a new service</option>
+            {data.services.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-bold">Service name
+            <input className="input mt-1 block min-h-11 w-full" value={service.name} maxLength={100}
+              onChange={event => setService({ ...service, name: event.target.value })} />
+          </label>
+          <label className="block text-sm font-bold">Duration in minutes
+            <input className="input mt-1 block min-h-11 w-full" type="number" min={5} max={480} value={service.duration_min}
+              onChange={event => setService({ ...service, duration_min: Number(event.target.value) })} />
+          </label>
+        </div>
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={service.active} onChange={event => setService({ ...service, active: event.target.checked })} />
+          Accept new bookings for this service
+        </label>
+        <button type="button" className="btn-secondary min-h-11" disabled={!ready || !service.name.trim()}
+          onClick={() => {
+            const serviceId = service.id || crypto.randomUUID();
+            setService({ ...service, id: serviceId });
+            void save({ action: "service", serviceId, name: service.name, duration: service.duration_min, active: service.active });
+          }}>Save service</button>
+      </section>
+      <section className="card space-y-3 p-4">
+        <h2 className="text-xl font-bold">Weekly staff hours</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm font-bold">Staff member for hours
+            <select className="input mt-1 block min-h-11 w-full" value={hoursFor} onChange={event => setHoursFor(event.target.value)}>
+              <option value="">Choose a staff member</option>
+              {data.staff.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm font-bold">Weekday
+            <select className="input mt-1 block min-h-11 w-full" value={weekday} onChange={event => setWeekday(Number(event.target.value))}>
+              {weekdays.map((label, day) => <option key={label} value={day}>{label}</option>)}
+            </select>
+          </label>
+          <label className="block text-sm font-bold">Opening time
+            <input className="input mt-1 block min-h-11 w-full" type="time" value={opens} onChange={event => setOpens(event.target.value)} />
+          </label>
+          <label className="block text-sm font-bold">Closing time
+            <input className="input mt-1 block min-h-11 w-full" type="time" value={closes} onChange={event => setCloses(event.target.value)} />
+          </label>
+        </div>
+        {hoursFor && <p className="text-sm">{selectedHours ? "Saved hours " + clock(selectedHours.opens) + " to " + clock(selectedHours.closes) : "No hours saved for this weekday."}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-secondary min-h-11" disabled={!ready || !hoursFor || !opens || !closes}
+            onClick={() => void save({ action: "hours", staffId: hoursFor, weekday, opens, closes })}>Save staff hours</button>
+          <button type="button" className="btn-secondary min-h-11" disabled={!ready || !selectedHours}
+            onClick={() => void save({ action: "hours", staffId: hoursFor, weekday, closed: true })}>Close this weekday</button>
+        </div>
+      </section>
+    </>}
+    {local.length > 0 && <section className="card space-y-2 p-4">
+      <h2 className="text-xl font-bold">Earlier appointments on this till</h2>
+      <p className="text-sm">Review these before booking the same time on the shared calendar.</p>
+      {local.map(booking => <p className="break-words text-sm" key={booking.id}>
+        {booking.scheduled_at.replace("T", " ")} · {booking.customer_name} · {booking.service_name} · {booking.status} · {booking.id}
+      </p>)}
+    </section>}
+  </div>;
 }

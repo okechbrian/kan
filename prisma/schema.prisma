@@ -140,6 +140,8 @@ model Shop {
   purchases        Purchase[]
   purchase_events  PurchaseEvent[]
   bookings         Booking[]
+  booking_services BookingService[]
+  booking_hours    BookingHours[]
   production_runs  ProductionRun[]
 
   @@index([business_id])
@@ -730,6 +732,30 @@ model PurchaseItem {
   @@index([purchase_id])
 }
 
+model BookingService {
+  id           String @id
+  shop_id      String
+  name         String
+  duration_min Int
+  active       Boolean @default(true)
+
+  shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@index([shop_id, active])
+}
+
+model BookingHours {
+  shop_id String
+  user_id String
+  weekday Int
+  opens   Int
+  closes  Int
+
+  shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@id([shop_id, user_id, weekday])
+}
+
 model Booking {
   id             String   @id
   shop_id        String
@@ -737,6 +763,9 @@ model Booking {
   customer_phone String   @default("")
   service_name   String
   staff_name     String   @default("")
+  staff_id       String?
+  service_id     String?
+  revision       Int      @default(0)
   scheduled_at   DateTime
   duration_min   Int      @default(30)
   deposit_ugx    Int      @default(0)
@@ -746,6 +775,7 @@ model Booking {
   shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
 
   @@index([shop_id, scheduled_at])
+  @@index([shop_id, staff_id, scheduled_at])
 }
 
 model ProductionRun {

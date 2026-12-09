@@ -54,7 +54,7 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K33 / 33 | CRM/history/privacy / S,H | CustomersPanel, `src/lib/till.ts`; partial | Unified counter/store/service history and rights | Known customer balance and histories agree |
 | K34 / 34 | Loyalty/campaigns / H | `src/lib/verticals/workflows.ts`; partial | Earn/redeem/reverse and consented real delivery | Refund reverses earned points; opt-out prevents send |
 | K35 / 35 | Targets/activity / S,H | StaffPanel; partial | Real targets and all activity attribution | Owner sees source-linked activity; attendant denied |
-| K36 / 36 | Booking availability / H | BookingsPanel; partial | Cross-device schedules/conflict prevention | Two clients cannot reserve same exclusive slot |
+| K36 / 36 | Booking availability / H | Shared branch booking calendar | Services, weekly staff hours, conflict checks, rescheduling and cancellation | Two clients cannot reserve same exclusive slot |
 | K37 / 37 | Booking payments/reminders / H | BookingsPanel; partial | Deposit field is not a settled payment | Deposit/refund/completion and reminder reconcile |
 | K38 / 38 | Recipes/BOM / H | `src/lib/verticals/wave2.ts`; partial | Versioned persisted recipes, units and costing | Known recipe cost and shortage fixture agree |
 | K39 / 39 | Production ledger / H | ProductionPanel; partial | Log does not consume inputs/receive output | One run posts inputs, outputs and waste exactly once |

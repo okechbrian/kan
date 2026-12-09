@@ -12,6 +12,7 @@ type Activity = { id: string; userId: string | null; date: string; label: string
 type StaffData = { users: { id: string; name: string; role: string; active: boolean }[];
   sales: { user_id: string; total: number }[]; events: Activity[]; shopId: string };
 type CloudData = { targets: { userId: string; amount: number }[];
+  bookings?: { id: string; userId: string | null; date: string; bookingId: string; action: string }[];
   orders: { id: string; userId: string | null; date: string; orderId: string; action: string }[] };
 
 async function staffRequest(query: string, options?: RequestInit): Promise<CloudData> {
@@ -119,7 +120,11 @@ export function StaffPanel() {
     id: row.id, userId: row.userId, date: row.date, label: "Storefront order · " + row.action.replaceAll("_", " "),
     reference: row.orderId, href: "/app/store",
   }));
-  const events = [...(data?.events ?? []), ...orders].sort((a, b) => b.date.localeCompare(a.date));
+  const appointments: Activity[] = (cloud?.bookings ?? []).map(row => ({
+    id: row.id, userId: row.userId, date: row.date, label: "Shared appointment · " + row.action,
+    reference: row.bookingId, href: "/app/bookings",
+  }));
+  const events = [...(data?.events ?? []), ...orders, ...appointments].sort((a, b) => b.date.localeCompare(a.date));
   const targetReady = !loading && !saving && !!cloud && !!selection && /^\d+$/.test(amount) && /^\d{4,6}$/.test(pin);
 
   return <div className="space-y-6">
@@ -174,7 +179,7 @@ export function StaffPanel() {
       </section>
       <section className="card space-y-3 p-4">
         <h2 className="text-xl font-bold">Activity this month</h2>
-        <p className="text-sm">PIN sign-ins, bookings and production are recorded on this till.</p>
+        <p className="text-sm">PIN sign-ins, earlier till bookings and production are recorded on this till.</p>
         {!events.length && <p className="text-sm">No staff activity recorded for this month.</p>}
         <ul className="space-y-3">{events.slice(0, 100).map(event => <li key={event.id} className="border-b pb-2 text-sm">
           <p className="break-words font-bold">{event.label}</p>

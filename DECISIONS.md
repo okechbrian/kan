@@ -177,3 +177,7 @@ Earn one point for each UGX 1,000 of eligible completed merchandise spend after 
 ### D81 Staff activity and targets
 
 Owners track monthly branch targets in whole UGX against gross completed sales, with voided sales excluded. Periods use Uganda time. Source records identify the staff member when available. PIN sign-ins, bookings and production recorded on a till are visible on that device. Cloud storefront transitions and targets require owner access. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D82 Shared booking calendar
+
+The paired owner manages branch services and one recurring availability window per staff member per weekday in Uganda time. Existing appointments retain the booked duration when a service changes. New and rescheduled appointments must fit staff hours and avoid overlaps. Cancellation releases the slot. Earlier device records remain visible for review. Bookings record no payment or deposit. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
