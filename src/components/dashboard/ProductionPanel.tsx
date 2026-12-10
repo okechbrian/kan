@@ -8,6 +8,7 @@ import { db, type ProductionRunRecord } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import { generateId } from "../../lib/uuid";
 import { DataTable, Input, StatCard } from "../ui";
+import { RecipesPanel } from "./RecipesPanel";
 import { StatusBadge } from "../site/StatusBadge";
 
 export function ProductionPanel() {
@@ -86,6 +87,7 @@ export function ProductionPanel() {
         </p>
       </header>
 
+      <RecipesPanel />
       <div className="grid gap-4 sm:grid-cols-2">
         <StatCard label="Logged batches" value={String(runs.length)} />
         <StatCard label="Total input cost" value={ugx(totalCost)} />
@@ -94,7 +96,7 @@ export function ProductionPanel() {
       <form onSubmit={handleAdd} className="card space-y-4">
         <h2 className="flex items-center gap-2 text-base font-bold text-navy">
           <Factory className="h-4 w-4" aria-hidden="true" />
-          Log production batch
+          Log production batch note
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Input

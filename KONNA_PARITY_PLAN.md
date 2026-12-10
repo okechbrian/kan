@@ -56,7 +56,7 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K35 / 35 | Targets/activity / S,H | StaffPanel; partial | Real targets and all activity attribution | Owner sees source-linked activity; attendant denied |
 | K36 / 36 | Booking availability / H | Shared branch booking calendar | Services, weekly staff hours, conflict checks, rescheduling and cancellation | Two clients cannot reserve same exclusive slot |
 | K37 / 37 | Booking payments/reminders / H | Shared booking payment ledger and calendar reminders | Referenced external transactions, settlement before completion, linked customer history and next-24-hour reminders | Deposit/refund/completion and reminder reconcile; SMS and Resend deferred |
-| K38 / 38 | Recipes/BOM / H | `src/lib/verticals/wave2.ts`; partial | Versioned persisted recipes, units and costing | Known recipe cost and shortage fixture agree |
+| K38 / 38 | Recipes/BOM / H | Shared branch recipes and version history | Catalogue units, saved ingredient costs, batch scaling and current shortages | Known recipe cost and shortage fixture agree |
 | K39 / 39 | Production ledger / H | ProductionPanel; partial | Log does not consume inputs/receive output | One run posts inputs, outputs and waste exactly once |
 | K40 / 40 | Sixteen vertical packs / H | `src/lib/verticals/`; partial | One specialist end-to-end workflow per pack | Separate fixture for each named pack below |
 | K41 / 41 | Twelve reports / H | `src/lib/analytics/suite.ts`; partial | Complete source-specific queries/filters/export | Each report reconciles known ledgers, dates and branch |

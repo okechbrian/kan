@@ -142,6 +142,7 @@ model Shop {
   bookings         Booking[]
   booking_services BookingService[]
   booking_hours    BookingHours[]
+  recipe_versions  RecipeVersion[]
   production_runs  ProductionRun[]
 
   @@index([business_id])
@@ -791,6 +792,21 @@ model BookingPayment {
   booking     Booking  @relation(fields: [booking_id], references: [id], onDelete: Cascade)
 
   @@unique([booking_id, reference])
+}
+
+model RecipeVersion {
+  id            String   @id
+  shop_id       String
+  output_id     String
+  version       Int
+  output_name   String
+  output_unit   String
+  yield_qty     Int
+  ingredients   Json
+  created_at    DateTime @default(now())
+  shop          Shop     @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@unique([shop_id, output_id, version])
 }
 
 model ProductionRun {
