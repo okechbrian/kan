@@ -9,7 +9,7 @@ export async function validateBatchSync(tx:Prisma.TransactionClient,shopId:strin
  for(const batch of batches){const events=movements.filter(m=>m.batch_id===batch.id);
   if(!batch.ledger_tracked){if(events.length)throw new BatchLedgerError('Legacy batches require review');continue;}
   const receipts=events.filter(m=>m.type==='receive');if(receipts.length!==1||receipts[0].qty_delta<=0||receipts[0].ref_id!==batch.receive_id||receipts[0].created_at.toISOString()!==batch.created_at.toISOString())throw new BatchLedgerError('Batch receipt must reconcile exactly once');
-  for(const movement of events)if(movement.product_id!==batch.product_id||movement.unit_cost!==batch.unit_cost||!['receive','sale','void','adjust','transfer_out','transfer_return','purchase_return','sale_return'].includes(movement.type))throw new BatchLedgerError('Batch movement does not match its product and cost');
+  for(const movement of events)if(movement.product_id!==batch.product_id||movement.unit_cost!==batch.unit_cost||!['receive','sale','void','adjust','transfer_out','transfer_return','purchase_return','sale_return','production_input'].includes(movement.type))throw new BatchLedgerError('Batch movement does not match its product and cost');
   const quantity=events.reduce((sum,m)=>sum+m.qty_delta,0);if(!Number.isSafeInteger(quantity)||quantity< -2147483648||quantity>2147483647)throw new BatchLedgerError('Batch balance out of range');await tx.batch.update({where:{id:batch.id},data:{quantity}});
  }
  const saleIds=Array.from(new Set(mutations.filter(m=>m.table==='sale_lines'&&m.payload.batch_id||m.table==='stock_movements'&&m.payload.batch_id&&['sale','void'].includes(m.payload.type)).map(m=>m.table==='sale_lines'?m.payload.sale_id:m.payload.ref_id)));

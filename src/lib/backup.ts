@@ -1,3 +1,4 @@
+import { isProductionPosting } from "./commerce/production";
 import { validDocumentLogo, documentNote } from "./commerce/customer-document";
 import { returnLineId } from "./commerce/sale-returns";
 import {parsePromotion,parsePricing} from "./commerce/pricing";
@@ -91,6 +92,11 @@ export function validateBackup(input: unknown): BackupData {
     const total=items.reduce((sum,row) => sum+row.line_total,0)+fee, paid=payments.reduce((sum,row) => sum+row.amount,0);
     if (!items.length || !Number.isSafeInteger(total) || total !== sale.total || paid !== sale.total || items.some(row => row.qty <= 0 || row.line_total !== row.qty*row.unit_price) || payments.some(row => row.amount < 0 || (row.method === "credit" && !sale.customer_id))) throw new Error("Backup sale does not balance");
   }
+  for (const move of data.stock_movements) {
+    if (move.type === "production_input" && (!/^prod:[a-f0-9-]{36}$/.test(move.ref_id) ||
+        !move.id.startsWith(move.ref_id + ":input:") || move.qty_delta >= 0 ||
+        !Number.isSafeInteger(move.unit_cost) || move.unit_cost < 0)) throw new Error("Invalid backup production input");
+  }
   const returnedQuantities = new Map<string,number>();
   for (const move of data.stock_movements) if (move.type === "sale_return") {
     const original = lookup("sale_lines",returnLineId(move.id) ?? "");
@@ -102,6 +108,10 @@ export function validateBackup(input: unknown): BackupData {
     if (returned > original.qty) throw new Error("Backup return exceeds original quantity");
     returnedQuantities.set(original.id,returned);
   }
+  if (source.version < 3 && ["batches", "stock_movements"].some(table =>
+    data[table].some((row: { id: string; type?: unknown; ref_id?: unknown; receive_id?: unknown }) => isProductionPosting(table, row.id, row)))) {
+    throw new Error("Posted production requires a version 3 backup");
+  }
   if (source.version === 3) {
     if (!Array.isArray(source.pending)) throw new Error("Missing pending backup work");
     const seen=new Set<string>();
@@ -110,6 +120,9 @@ export function validateBackup(input: unknown): BackupData {
       seen.add(entry.id);
       const payload=JSON.parse(entry.payload);
       if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.id !== entry.row_id) throw new Error("Invalid pending payload");
+      if (isProductionPosting(entry.table, entry.row_id, payload)) {
+        throw new Error("Posted production cannot be queued from backup");
+      }
       validateIntegers(payload);
       // Explicit fields keep credentials or arbitrary queue metadata out of imports.
       return {id:entry.id,table:entry.table,row_id:entry.row_id,op:entry.op,payload:entry.payload,created_at:entry.created_at,synced_at:null,...(entry.sequence === undefined?{}:{sequence:entry.sequence}),...(entry.batch_id === undefined?{}:{batch_id:entry.batch_id}),...(entry.actor_id === undefined?{}:{actor_id:entry.actor_id})};

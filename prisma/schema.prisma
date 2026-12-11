@@ -818,11 +818,14 @@ model ProductionRun {
   unit         String   @default("pc")
   cost_ugx     Int      @default(0)
   notes        String   @default("")
+  posted_code  String?
+  manifest     Json?
   created_at   DateTime @default(now())
 
   shop Shop @relation(fields: [shop_id], references: [id], onDelete: Cascade)
 
   @@index([shop_id, created_at])
+  @@unique([shop_id, posted_code])
 }
 
 model PublicLead {

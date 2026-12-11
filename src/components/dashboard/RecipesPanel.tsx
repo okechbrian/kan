@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { estimateRecipe, recipeQuantity, type RecipeIngredient } from "../../lib/commerce/recipes";
 import { ownerContext } from "../../lib/dashboard/access";
 import { ugx } from "../../lib/money";
+import { ProductionPostingPanel } from "./ProductionPostingPanel";
 import { getDeviceToken } from "../../lib/sync";
 
 type Version = { id: string; version: number; yield_qty: number; output_unit: string; output_name: string; ingredients: RecipeIngredient[] };
@@ -104,7 +105,7 @@ export function RecipesPanel() {
     } catch { /* The quantity is valid but the scaled cost exceeds the supported range. */ }
   }
   const locked = busy || loading || !!pending;
-  return <section className="card space-y-4 p-4">
+  return <><section className="card space-y-4 p-4">
     <div>
       <h2 className="text-xl font-bold">Recipes and bills of materials</h2>
       <p className="text-sm">Plan ingredients in catalogue units. Saving a recipe leaves stock unchanged.</p>
@@ -182,5 +183,5 @@ export function RecipesPanel() {
         {pending ? "Retry same save" : "Save recipe version"}
       </button>
     </form>}
-  </section>;
+  </section><ProductionPostingPanel recipe={currentProduct?.active ? version : undefined} runs={runs} /></>;
 }

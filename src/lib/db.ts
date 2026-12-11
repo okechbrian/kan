@@ -155,7 +155,7 @@ export interface StockMovement {
   id: string;
   shop_id: string;
   product_id: string;
-  type: "sale" | "receive" | "adjust" | "void" | "transfer_out" | "transfer_return" | "purchase_return" | "sale_return";
+  type: "sale" | "receive" | "adjust" | "void" | "transfer_out" | "transfer_return" | "purchase_return" | "sale_return" | "production_input";
   qty_delta: number;
   reason: string;
   user_id: string;

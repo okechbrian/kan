@@ -12,6 +12,7 @@ type Activity = { id: string; userId: string | null; date: string; label: string
 type StaffData = { users: { id: string; name: string; role: string; active: boolean }[];
   sales: { user_id: string; total: number }[]; events: Activity[]; shopId: string };
 type CloudData = { targets: { userId: string; amount: number }[];
+  production?: { id: string; userId: string; date: string; code: string; name: string }[];
   bookings?: { id: string; userId: string | null; date: string; bookingId: string; action: string }[];
   orders: { id: string; userId: string | null; date: string; orderId: string; action: string }[] };
 
@@ -124,7 +125,11 @@ export function StaffPanel() {
     id: row.id, userId: row.userId, date: row.date, label: "Shared appointment · " + row.action,
     reference: row.bookingId, href: "/app/bookings",
   }));
-  const events = [...(data?.events ?? []), ...orders, ...appointments].sort((a, b) => b.date.localeCompare(a.date));
+  const production: Activity[] = (cloud?.production ?? []).map(row => ({
+    id: row.id, userId: row.userId, date: row.date, label: "Posted production · " + row.name,
+    reference: row.code, href: "/app/production",
+  }));
+  const events = [...(data?.events ?? []), ...orders, ...appointments, ...production].sort((a, b) => b.date.localeCompare(a.date));
   const targetReady = !loading && !saving && !!cloud && !!selection && /^\d+$/.test(amount) && /^\d{4,6}$/.test(pin);
 
   return <div className="space-y-6">

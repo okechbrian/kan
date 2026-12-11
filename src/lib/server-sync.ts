@@ -1,3 +1,4 @@
+import { isProductionPosting } from "./commerce/production";
 import {validDocumentLogo,documentNote} from "./commerce/customer-document";
 import {rememberCataloguePrice,validatePricingLine} from "./server-pricing";
 import {warehouseName} from "./commerce/warehouse-name";
@@ -197,6 +198,9 @@ export async function applySyncBatch(tx: Tx, identity: Identity, mutations: unkn
     if (!m || !SYNC_TABLE_SET.has(m.table) || typeof m.id !== "string" || !m.id || ids.has(m.id) || typeof m.row_id !== "string" || !m.row_id || !["insert", "update", "void"].includes(m.op) || !m.payload || typeof m.payload !== "object" || Array.isArray(m.payload)) throw new SyncError("Invalid mutation");
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("xfer:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("transfer_")||String(m.payload.ref_id??"").startsWith("xfer:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("xfer:")) throw new SyncError("Transfers are posted by the owner transfer service",403);
     if ((["batches","stock_movements"].includes(m.table)&&m.row_id.startsWith("buy:")) || m.table==="stock_movements"&&(String(m.payload.type).startsWith("purchase_")||String(m.payload.ref_id??"").startsWith("buy:")) || m.table==="batches"&&String(m.payload.receive_id??"").startsWith("buy:")) throw new SyncError("Purchases are posted by the owner purchasing service",403);
+    if (isProductionPosting(m.table, m.row_id, m.payload)) {
+      throw new SyncError("Production is posted by the owner production service", 403);
+    }
     const returnPosting = m.row_id.startsWith("ret:") || (["stock_movements","deni_ledger"].includes(m.table) && m.payload.type === "sale_return") || (m.table === "cash_movements" && m.payload.type === "refund");
     if (returnPosting && (!identity.authorizedReturnId || !m.row_id.startsWith(identity.authorizedReturnId + ":"))) throw new SyncError("Returns are posted by the owner return service",403);
     const heldSaleRef=m.table==='sales'?m.row_id:['sale_lines','tenders','deni_ledger'].includes(m.table)?m.payload.sale_id:m.table==='stock_movements'?m.payload.ref_id:null;
