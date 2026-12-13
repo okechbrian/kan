@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright, expect
 parser = argparse.ArgumentParser(description="Check offline cash sale, expense, close, and owner dashboard isolation")
 parser.add_argument("--base", default="http://localhost:3100")
 parser.add_argument("--width", type=int, choices=[360, 1440], default=360)
+parser.add_argument("--groceries", action="store_true", help="Include the grocery fast mover and deni workflow")
 args = parser.parse_args()
 
 with sync_playwright() as p:
@@ -31,7 +32,7 @@ with sync_playwright() as p:
         return page.evaluate("""async () => {
           const database = await new Promise((resolve,reject) => {const request=indexedDB.open('duuka');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
           const result={};
-          for (const name of ['shops','users','products','sales','shifts','tenders','cash_movements','outbox']) {
+          for (const name of ['shops','users','products','sales','shifts','tenders','cash_movements','outbox','customers','deni_ledger']) {
             result[name]=await new Promise((resolve,reject)=>{const request=database.transaction(name).objectStore(name).getAll();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
           }
           database.close(); return result;
@@ -59,17 +60,30 @@ with sync_playwright() as p:
     page.get_by_label("Buy (UGX)", exact=True).fill("4000")
     page.get_by_label("Sell (UGX)", exact=True).fill("5000")
     page.get_by_label("Opening qty", exact=True).fill("20")
+    if args.groceries:
+        page.get_by_label("Show in fast movers", exact=True).check()
     page.get_by_role("button", name="Save product", exact=True).click()
     expect(page.get_by_text("Product added.", exact=True)).to_be_visible()
 
     page.evaluate("async () => { await navigator.serviceWorker.ready; }")
     page.reload(wait_until="networkidle")
-    for route in ["/sell", "/app/expenses", "/shift/close", "/app/orders", "/app/reports", "/app/products", "/pin"]:
+    if args.groceries:
+        go("/customers")
+        page.get_by_role("button", name="+ Add", exact=True).click()
+        page.get_by_placeholder("Name *", exact=True).fill("Grocery credit customer")
+        page.get_by_role("button", name="Save customer", exact=True).click()
+        expect(page.get_by_role("heading", name="Grocery credit customer", exact=True)).to_be_visible()
+        customer_path = "/customers/" + books()["customers"][0]["id"]
+        go(customer_path)
+    for route in ["/sell", "/app/expenses", "/shift/close", "/app/orders", "/app/reports", "/app/products", "/customers", "/pin"]:
         go(route)
     for digit in "5678":
         page.get_by_role("button", name=digit, exact=True).click()
     page.wait_for_url("**/sell")
     context.set_offline(True)
+    if args.groceries:
+        fast_movers = page.locator("section").filter(has=page.get_by_role("heading", name="Fast movers", exact=True))
+        expect(fast_movers.get_by_role("button", name=re.compile("Audit Sugar"))).to_be_visible()
     product = page.get_by_role("button", name=re.compile("Audit Sugar")).first
     cart = page.get_by_role("complementary", name="Current sale")
     if args.width == 1440:
@@ -95,19 +109,44 @@ with sync_playwright() as p:
     assert len(sale_events) >= 4
     assert len({row.get("batch_id") for row in sale_events}) == 1 and sale_events[0].get("batch_id")
 
+    expected_cash = 57000
+    if args.groceries:
+        page.get_by_role("button", name=re.compile("Audit Sugar")).first.click()
+        page.get_by_role("button", name="Charge UGX 5,000", exact=True).click()
+        page.get_by_role("button", name="Credit", exact=True).click()
+        expect(page.get_by_role("button", name="Put on deni", exact=True)).to_be_disabled()
+        page.get_by_role("button", name="Pick customer for credit", exact=True).click()
+        page.get_by_role("button", name=re.compile("Grocery credit customer")).click()
+        page.get_by_role("button", name="Put on deni", exact=True).click()
+        expect(page.get_by_text("Sold", exact=True)).to_be_visible()
+        state = books()
+        assert state["customers"][0]["balance"] == 5000
+        assert state["products"][0]["stock_qty"] == 17
+        assert sorted((row["method"], row["amount"]) for row in state["tenders"]) == [("cash", 10000), ("credit", 5000)]
+
+        go(customer_path)
+        page.get_by_role("button", name="Collect deni", exact=True).click()
+        page.get_by_role("textbox").fill("2000")
+        page.get_by_role("button", name="Collect UGX 2,000", exact=True).click()
+        expect(page.get_by_text("Collected", exact=True)).to_be_visible()
+        state = books()
+        assert state["customers"][0]["balance"] == 3000
+        assert sorted((row["type"], row["amount"]) for row in state["deni_ledger"]) == [("collection", -2000), ("sale_credit", 5000)]
+        expected_cash += 2000
+
     go("/app/expenses")
     page.get_by_label("Amount (UGX)", exact=True).fill("3000")
     page.get_by_label("Note", exact=True).fill("Audit transport")
     page.get_by_role("button", name="Save expense", exact=True).click()
     expect(page.get_by_text("Expense recorded.", exact=True)).to_be_visible()
     go("/shift/close")
-    expect(page.get_by_text("UGX 57,000", exact=True)).to_be_visible()
-    page.locator("input").fill("57000")
+    expect(page.get_by_text(f"UGX {expected_cash:,}", exact=True)).to_be_visible()
+    page.locator("input").fill(str(expected_cash))
     page.get_by_role("button", name="Close till", exact=True).click()
     expect(page.get_by_text("Till closed", exact=True)).to_be_visible()
     state = books()
     assert state["shifts"][0]["status"] == "closed"
-    assert state["shifts"][0]["expected_cash"] == 57000 and state["shifts"][0]["variance"] == 0
+    assert state["shifts"][0]["expected_cash"] == expected_cash and state["shifts"][0]["variance"] == 0
 
     # Fixtures for authorization tests stay in this disposable browser profile.
     page.evaluate("""async () => {
@@ -126,5 +165,5 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading", name="Audit Sugar", exact=True)).to_be_visible()
     expect(page.get_by_text("Foreign Secret Product", exact=True)).to_have_count(0)
     assert not errors, errors
-    print(json.dumps({"offline_cash_sale": "passed", "stock": 18, "cash_expense": "passed", "expected_cash": 57000, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
+    print(json.dumps({"offline_cash_sale": "passed", "stock": state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
     browser.close()
