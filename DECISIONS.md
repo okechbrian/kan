@@ -205,3 +205,7 @@ Validate the existing kiosk profile and single-counter cash workflow. The isolat
 ### D88 Step 40.03 food shops
 
 Validate the existing food-shop profile using a staple fast mover, offline split cash and credit checkout, partial deni collection and a daily till close. A credit portion requires a selected customer. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D89 Step 40.04 bars
+
+Validate the existing Bars profile with offline fast-mover stock, cash and manual MoMo takings, and cash close reconciliation. Bar tabs and automated payment settlement remain deferred. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
