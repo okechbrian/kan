@@ -201,3 +201,7 @@ Validate the grocery profile first using the existing catalogue, till and deni w
 ### D87 Step 40.02 kiosks
 
 Validate the existing kiosk profile and single-counter cash workflow. The isolated browser fixture selects the kiosk profile, adds a suggested fast mover, makes an offline cash sale with change, verifies the sale survives an offline reload and reconciles the till close. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D88 Step 40.03 food shops
+
+Validate the existing food-shop profile using a staple fast mover, offline split cash and credit checkout, partial deni collection and a daily till close. A credit portion requires a selected customer. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

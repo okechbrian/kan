@@ -11,11 +11,13 @@ parser.add_argument("--width", type=int, choices=[360, 1440], default=360)
 vertical = parser.add_mutually_exclusive_group()
 vertical.add_argument("--groceries", action="store_true", help="Include the grocery fast mover and deni workflow")
 vertical.add_argument("--kiosks", action="store_true", help="Verify the kiosk cash and change workflow")
+vertical.add_argument("--food-shops", action="store_true", help="Verify the food-shop split cash and credit workflow")
 args = parser.parse_args()
-product_name = "Water 500ml" if args.kiosks else "Audit Sugar"
+product_name = "Water 500ml" if args.kiosks else "Rice 1kg" if args.food_shops else "Audit Sugar"
 unit_price = 1500 if args.kiosks else 5000
 opening_stock = 6 if args.kiosks else 20
 sale_total = 2 * unit_price
+customer_name = "Food shop customer" if args.food_shops else "Grocery credit customer"
 
 with sync_playwright() as p:
     options = {"headless": True}
@@ -61,30 +63,30 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Open till", exact=True).click()
     page.wait_for_url("**/sell")
 
-    if args.kiosks:
+    if args.kiosks or args.food_shops:
         go("/app/verticals")
-        page.get_by_role("button", name="Kiosks", exact=True).click()
+        page.get_by_role("button", name="Kiosks" if args.kiosks else "Food shops", exact=True).click()
         expect(page.get_by_text(product_name, exact=True)).to_be_visible()
-        assert page.evaluate("localStorage.getItem('kan_vertical')") == "kiosks"
+        assert page.evaluate("localStorage.getItem('kan_vertical')") == ("kiosks" if args.kiosks else "food_shops")
 
     go("/app/products")
     page.get_by_label("Product name", exact=True).fill(product_name)
     page.get_by_label("Buy (UGX)", exact=True).fill("900" if args.kiosks else "4000")
     page.get_by_label("Sell (UGX)", exact=True).fill(str(unit_price))
     page.get_by_label("Opening qty", exact=True).fill(str(opening_stock))
-    if args.groceries or args.kiosks:
+    if args.groceries or args.kiosks or args.food_shops:
         page.get_by_label("Show in fast movers", exact=True).check()
     page.get_by_role("button", name="Save product", exact=True).click()
     expect(page.get_by_text("Product added.", exact=True)).to_be_visible()
 
     page.evaluate("async () => { await navigator.serviceWorker.ready; }")
     page.reload(wait_until="networkidle")
-    if args.groceries:
+    if args.groceries or args.food_shops:
         go("/customers")
         page.get_by_role("button", name="+ Add", exact=True).click()
-        page.get_by_placeholder("Name *", exact=True).fill("Grocery credit customer")
+        page.get_by_placeholder("Name *", exact=True).fill(customer_name)
         page.get_by_role("button", name="Save customer", exact=True).click()
-        expect(page.get_by_role("heading", name="Grocery credit customer", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name=customer_name, exact=True)).to_be_visible()
         customer_path = "/customers/" + books()["customers"][0]["id"]
         go(customer_path)
     for route in ["/sell", "/app/expenses", "/shift/close", "/app/orders", "/app/reports", "/app/products", "/customers", "/pin"]:
@@ -93,7 +95,7 @@ with sync_playwright() as p:
         page.get_by_role("button", name=digit, exact=True).click()
     page.wait_for_url("**/sell")
     context.set_offline(True)
-    if args.groceries or args.kiosks:
+    if args.groceries or args.kiosks or args.food_shops:
         fast_movers = page.locator("section").filter(has=page.get_by_role("heading", name="Fast movers", exact=True))
         expect(fast_movers.get_by_role("button", name=re.compile(re.escape(product_name)))).to_be_visible()
     product = page.get_by_role("button", name=re.compile(re.escape(product_name))).first
@@ -164,6 +166,40 @@ with sync_playwright() as p:
         assert sorted((row["type"], row["amount"]) for row in state["deni_ledger"]) == [("collection", -2000), ("sale_credit", 5000)]
         expected_cash += 2000
 
+    if args.food_shops:
+        page.get_by_role("button", name=re.compile(re.escape(product_name))).first.click()
+        page.get_by_role("button", name="Charge UGX 5,000", exact=True).click()
+        page.get_by_role("button", name="Split", exact=True).click()
+        page.get_by_role("textbox").last.fill("2000")
+        page.get_by_role("button", name="+ Add Cash UGX 2,000", exact=True).click()
+        expect(page.get_by_role("button", name="Record sale", exact=True)).to_be_disabled()
+        page.get_by_role("button", name="Credit", exact=True).last.click()
+        expect(page.get_by_role("button", name="+ Add Credit UGX 3,000", exact=True)).to_be_disabled()
+        page.get_by_role("button", name="Pick customer for credit", exact=True).click()
+        page.get_by_role("button", name=re.compile(re.escape(customer_name))).click()
+        page.get_by_role("button", name="+ Add Credit UGX 3,000", exact=True).click()
+        page.get_by_role("button", name="Record sale", exact=True).click()
+        expect(page.get_by_text("Sold", exact=True)).to_be_visible()
+        state = books()
+        customer = state["customers"][0]
+        split_sale = next(row for row in state["sales"] if row.get("customer_id") == customer["id"])
+        split = [row for row in state["tenders"] if row["sale_id"] == split_sale["id"]]
+        assert sorted((row["method"], row["amount"]) for row in split) == [("cash", 2000), ("credit", 3000)]
+        assert split_sale["total"] == sum(row["amount"] for row in split) == 5000
+        assert customer["balance"] == 3000 and state["products"][0]["stock_qty"] == 17
+
+        go(customer_path)
+        page.get_by_role("button", name="Collect deni", exact=True).click()
+        page.get_by_role("textbox").fill("1000")
+        page.get_by_role("button", name="Collect UGX 1,000", exact=True).click()
+        expect(page.get_by_text("Collected", exact=True)).to_be_visible()
+        state = books()
+        assert state["customers"][0]["balance"] == 2000
+        assert sorted((row["type"], row["amount"]) for row in state["deni_ledger"]) == [("collection", -1000), ("sale_credit", 3000)]
+        assert any(row["table"] == "sales" and row["row_id"] == split_sale["id"] and row["synced_at"] is None
+                   for row in state["outbox"])
+        expected_cash += 3000
+
     go("/app/expenses")
     page.get_by_label("Amount (UGX)", exact=True).fill("3000")
     page.get_by_label("Note", exact=True).fill("Audit transport")
@@ -196,5 +232,5 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading", name=product_name, exact=True)).to_be_visible()
     expect(page.get_by_text("Foreign Secret Product", exact=True)).to_have_count(0)
     assert not errors, errors
-    print(json.dumps({"offline_cash_sale": "passed", "stock": state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "kiosks": "passed" if args.kiosks else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
+    print(json.dumps({"offline_cash_sale": "passed", "stock": state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "kiosks": "passed" if args.kiosks else None, "food_shops": "passed" if args.food_shops else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
     browser.close()
