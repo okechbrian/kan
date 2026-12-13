@@ -24,14 +24,14 @@ export function BottomNav() {
       aria-label="Till navigation"
       className="fixed bottom-0 left-0 right-0 z-20 border-t border-kan-navy/10 bg-white/95 backdrop-blur print:hidden"
     >
-      <div className="mx-auto flex max-w-[420px] justify-around">
+      <div className="mx-auto flex max-w-[420px] justify-around lg:max-w-3xl">
         {tabs.map(({ label, href, Icon }) => {
           const active = pathname.startsWith(href);
           return (
             <Link
               key={href}
               href={href}
-              className={`relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs transition-colors ${
+              className={`relative flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs transition-colors lg:flex-row lg:gap-2 lg:text-sm ${
                 active
                   ? "font-bold text-kan-navy"
                   : "font-medium text-kan-navy/55 hover:text-kan-navy"

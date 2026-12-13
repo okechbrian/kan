@@ -30,14 +30,20 @@ export function CartSheet({
   onCharge,canOverride,onPrice,onResetPrice,
 }: CartSheetProps) {
   const [prices,setPrices]=useState<Record<string,string>>({}),[reasons,setReasons]=useState<Record<string,string>>({});
-  if (lines.length === 0) return null;
+  if (lines.length === 0) return (
+    <aside aria-label="Current sale" className="hidden rounded-2xl border border-kan-navy/15 bg-white p-5 lg:block print:hidden">
+      <h2 className="text-lg font-bold text-kan-navy">Current sale</h2>
+      <p className="mt-2 text-sm text-kan-navy/70">Choose an item to start a sale.</p>
+    </aside>
+  );
 
   const total = lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
 
   return (
-    <div className="fixed bottom-14 left-0 right-0 z-30 border-t border-kan-navy/15 bg-white shadow-xl print:hidden">
-      <div className="mx-auto max-w-[420px] p-3">
-        <div className="mb-2 max-h-48 overflow-y-auto divide-y divide-kan-navy/10">
+    <aside aria-label="Current sale" className="fixed bottom-14 left-0 right-0 z-30 border-t border-kan-navy/15 bg-white shadow-xl lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-20 lg:z-10 lg:rounded-2xl lg:border lg:shadow-sm print:hidden">
+      <div className="mx-auto max-w-[420px] p-3 lg:p-4">
+        <h2 className="mb-2 hidden text-lg font-bold text-kan-navy lg:block">Current sale</h2>
+        <div className="mb-2 max-h-48 overflow-y-auto lg:max-h-[clamp(8rem,calc(100dvh-19rem),32rem)] divide-y divide-kan-navy/10">
           {lines.map((line) => (
             <div
               key={line.productId}
@@ -101,6 +107,6 @@ export function CartSheet({
           Charge <span className="text-kan-teal">{ugx(total)}</span>
         </button>
       </div>
-    </div>
+    </aside>
   );
 }

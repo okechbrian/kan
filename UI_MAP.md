@@ -61,7 +61,7 @@ Sign-in is **not** faked: the shell shows `Accounts open with the platform relea
 
 Builder: implement screens in this order. Do not add screens that are not listed.
 
-Viewport: **360×800 first**. Owner laptop is the same UI, wider layout allowed on reports only. Sell screen stays a phone layout even on a laptop (centered, max-width ~420px) so the owner can demo the till.
+Viewport **360×800 first**. On desktop browsers at 1024px and wider, Sell shows a wider product grid beside a sticky cart. Payment opens in a centered dialog. On smaller screens, Sell uses the compact product grid and bottom cart.
 
 Language: **English only**.
 

@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 
 parser = argparse.ArgumentParser(description="Check offline cash sale, expense, close, and owner dashboard isolation")
 parser.add_argument("--base", default="http://localhost:3100")
+parser.add_argument("--width", type=int, choices=[360, 1440], default=360)
 args = parser.parse_args()
 
 with sync_playwright() as p:
@@ -16,7 +17,7 @@ with sync_playwright() as p:
     else:
         options["channel"] = "chrome"
     browser = p.chromium.launch(**options)
-    context = browser.new_context(viewport={"width": 360, "height": 800})
+    context = browser.new_context(viewport={"width": args.width, "height": 900 if args.width == 1440 else 800})
     # Exercise local setup without creating a real cloud tenant.
     context.route("**/api/pair/create", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"Cloud not configured"}'))
     page = context.new_page()
@@ -69,7 +70,16 @@ with sync_playwright() as p:
         page.get_by_role("button", name=digit, exact=True).click()
     page.wait_for_url("**/sell")
     context.set_offline(True)
-    page.get_by_role("button", name=re.compile("Audit Sugar")).first.click()
+    product = page.get_by_role("button", name=re.compile("Audit Sugar")).first
+    cart = page.get_by_role("complementary", name="Current sale")
+    if args.width == 1440:
+        expect(cart).to_be_visible()
+        assert cart.bounding_box()["x"] > product.bounding_box()["x"] + product.bounding_box()["width"]
+    else:
+        expect(cart).to_be_hidden()
+    product.click()
+    expect(cart).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="Increase Audit Sugar", exact=True).click()
     page.get_by_role("button", name="Charge UGX 10,000", exact=True).click()
     page.get_by_role("button", name="Record cash sale", exact=True).click()

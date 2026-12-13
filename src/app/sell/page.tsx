@@ -188,7 +188,7 @@ export default function SellPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-[420px] bg-kan-white pb-72">
+    <main className="mx-auto min-h-screen max-w-[420px] bg-kan-white pb-72 lg:max-w-7xl lg:pb-20">
       <header className="sticky top-0 z-20 bg-kan-navy px-4 py-3 text-kan-white shadow-sm print:hidden">
       <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -221,7 +221,8 @@ export default function SellPage() {
         </div>
       )}
 
-      <div className="p-4 print:hidden">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] lg:items-start lg:gap-6 lg:px-6 lg:py-5">
+      <div className="min-w-0 p-4 lg:p-0 print:hidden">
         <div className="relative mb-4">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-kan-navy/50" />
           <input
@@ -240,7 +241,7 @@ export default function SellPage() {
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-kan-navy/60">
               Fast movers
             </h2>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3 xl:grid-cols-4">
               {fastMovers.map((p) => (
                 <button
                   type="button"
@@ -280,13 +281,13 @@ export default function SellPage() {
             <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-kan-navy/60">
               Other items
             </h2>
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 lg:grid lg:grid-cols-2 lg:gap-2.5 lg:space-y-0">
               {others.map((p) => (
                 <button
                   type="button"
                   key={p.id}
                   onClick={() => addToCart(p)}
-                  className="flex min-h-[52px] w-full items-center justify-between rounded-xl border border-kan-navy/10 bg-white px-3.5 py-2.5 text-left active:bg-kan-teal/10"
+                  className="flex min-h-[52px] w-full items-center justify-between gap-2 rounded-xl border border-kan-navy/10 bg-white px-3.5 py-2.5 text-left active:bg-kan-teal/10"
                 >
                   <div>
                     <p className="text-sm font-semibold text-kan-navy">
@@ -322,6 +323,8 @@ export default function SellPage() {
         onResetPrice={id=>{const product=products.find(p=>p.id===id);if(!product)return;const quote=quotePricing(product,businessId);setToast("");setCart(cart.map(l=>l.productId===id?{...l,unitPrice:quote.unitPrice,pricing:JSON.stringify(quote)}:l));}}
         onCharge={()=>{let changed=false;const refreshed=cart.map(line=>{const product=products.find(p=>p.id===line.productId);if(!product)return line;const quote=quotePricing(product,businessId),old=line.pricing?parsePricing(line.pricing):null;const next=old?.source==="override"?overridePricing(quote,line.unitPrice,old.reason,role):quote;if(JSON.stringify(next)!==line.pricing)changed=true;return {...line,unitPrice:next.unitPrice,pricing:JSON.stringify(next)};});if(changed){setCart(refreshed);setToast("Prices refreshed. Review the cart, then charge.");}else setShowPay(true);}}
       />
+
+      </div>
 
       {showPay && (
         <PayModal

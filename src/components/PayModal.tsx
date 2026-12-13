@@ -121,8 +121,8 @@ export function PayModal({
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-kan-navy/60 backdrop-blur-[1px]">
-      <div className="max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-t-2xl bg-kan-white p-4 pb-8 shadow-2xl">
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-kan-navy/60 backdrop-blur-[1px] lg:items-center lg:p-6">
+      <div className="max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-t-2xl bg-kan-white p-4 pb-8 shadow-2xl lg:max-w-lg lg:rounded-2xl lg:p-6">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold text-kan-navy">Payment</h2>
           <button
