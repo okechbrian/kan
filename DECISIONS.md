@@ -197,3 +197,7 @@ The owner approved allocating the full ingredient value to usable output and rec
 ### D86 Step 40.01 groceries
 
 Validate the grocery profile first using the existing catalogue, till and deni workflows. Its dedicated browser fixture checks the fast-mover grid, offline cash and customer credit sales, partial cash collection, stock quantities and daily till close. No other vertical is signed off in this step. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D87 Step 40.02 kiosks
+
+Validate the existing kiosk profile and single-counter cash workflow. The isolated browser fixture selects the kiosk profile, adds a suggested fast mover, makes an offline cash sale with change, verifies the sale survives an offline reload and reconciles the till close. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

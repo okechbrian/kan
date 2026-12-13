@@ -57,6 +57,7 @@ jobs:
           npm run check:render
           python scripts/check-till-workflow.py --base http://localhost:3100 --groceries
           python scripts/check-till-workflow.py --base http://localhost:3100 --width 1440
+          python scripts/check-till-workflow.py --base http://localhost:3100 --kiosks
           python scripts/check-onboarding.py --base http://localhost:3100
           python scripts/check-recovery.py --base http://localhost:3100
           python scripts/check-backup-recovery.py --base http://localhost:3100

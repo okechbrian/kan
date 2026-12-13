@@ -8,8 +8,14 @@ from playwright.sync_api import sync_playwright, expect
 parser = argparse.ArgumentParser(description="Check offline cash sale, expense, close, and owner dashboard isolation")
 parser.add_argument("--base", default="http://localhost:3100")
 parser.add_argument("--width", type=int, choices=[360, 1440], default=360)
-parser.add_argument("--groceries", action="store_true", help="Include the grocery fast mover and deni workflow")
+vertical = parser.add_mutually_exclusive_group()
+vertical.add_argument("--groceries", action="store_true", help="Include the grocery fast mover and deni workflow")
+vertical.add_argument("--kiosks", action="store_true", help="Verify the kiosk cash and change workflow")
 args = parser.parse_args()
+product_name = "Water 500ml" if args.kiosks else "Audit Sugar"
+unit_price = 1500 if args.kiosks else 5000
+opening_stock = 6 if args.kiosks else 20
+sale_total = 2 * unit_price
 
 with sync_playwright() as p:
     options = {"headless": True}
@@ -55,12 +61,18 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Open till", exact=True).click()
     page.wait_for_url("**/sell")
 
+    if args.kiosks:
+        go("/app/verticals")
+        page.get_by_role("button", name="Kiosks", exact=True).click()
+        expect(page.get_by_text(product_name, exact=True)).to_be_visible()
+        assert page.evaluate("localStorage.getItem('kan_vertical')") == "kiosks"
+
     go("/app/products")
-    page.get_by_label("Product name", exact=True).fill("Audit Sugar")
-    page.get_by_label("Buy (UGX)", exact=True).fill("4000")
-    page.get_by_label("Sell (UGX)", exact=True).fill("5000")
-    page.get_by_label("Opening qty", exact=True).fill("20")
-    if args.groceries:
+    page.get_by_label("Product name", exact=True).fill(product_name)
+    page.get_by_label("Buy (UGX)", exact=True).fill("900" if args.kiosks else "4000")
+    page.get_by_label("Sell (UGX)", exact=True).fill(str(unit_price))
+    page.get_by_label("Opening qty", exact=True).fill(str(opening_stock))
+    if args.groceries or args.kiosks:
         page.get_by_label("Show in fast movers", exact=True).check()
     page.get_by_role("button", name="Save product", exact=True).click()
     expect(page.get_by_text("Product added.", exact=True)).to_be_visible()
@@ -81,10 +93,10 @@ with sync_playwright() as p:
         page.get_by_role("button", name=digit, exact=True).click()
     page.wait_for_url("**/sell")
     context.set_offline(True)
-    if args.groceries:
+    if args.groceries or args.kiosks:
         fast_movers = page.locator("section").filter(has=page.get_by_role("heading", name="Fast movers", exact=True))
-        expect(fast_movers.get_by_role("button", name=re.compile("Audit Sugar"))).to_be_visible()
-    product = page.get_by_role("button", name=re.compile("Audit Sugar")).first
+        expect(fast_movers.get_by_role("button", name=re.compile(re.escape(product_name)))).to_be_visible()
+    product = page.get_by_role("button", name=re.compile(re.escape(product_name))).first
     cart = page.get_by_role("complementary", name="Current sale")
     if args.width == 1440:
         expect(cart).to_be_visible()
@@ -94,24 +106,42 @@ with sync_playwright() as p:
     product.click()
     expect(cart).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="Increase Audit Sugar", exact=True).click()
-    page.get_by_role("button", name="Charge UGX 10,000", exact=True).click()
+    page.get_by_role("button", name=f"Increase {product_name}", exact=True).click()
+    page.get_by_role("button", name=f"Charge UGX {sale_total:,}", exact=True).click()
+    if args.kiosks:
+        page.get_by_role("textbox").last.fill("5000")
+        expect(page.get_by_text("Change", exact=True)).to_be_visible()
+        expect(page.get_by_text("UGX 2,000", exact=True)).to_be_visible()
     page.get_by_role("button", name="Record cash sale", exact=True).click()
     page.get_by_role("button", name="Receipt", exact=True).click()
     expect(page.get_by_role("button", name="Close receipt", exact=True)).to_be_visible()
     page.get_by_role("button", name="Close receipt", exact=True).click()
     state = books()
-    assert len(state["sales"]) == 1 and state["sales"][0]["total"] == 10000
-    assert state["products"][0]["stock_qty"] == 18
+    assert len(state["sales"]) == 1 and state["sales"][0]["total"] == sale_total
+    assert state["products"][0]["stock_qty"] == opening_stock - 2
     assert any(row["table"] == "sales" and row["synced_at"] is None for row in state["outbox"])
     sale_id = state["sales"][0]["id"]
     sale_events = [row for row in state["outbox"] if row["row_id"] == sale_id or json.loads(row["payload"]).get("sale_id") == sale_id or json.loads(row["payload"]).get("ref_id") == sale_id]
     assert len(sale_events) >= 4
     assert len({row.get("batch_id") for row in sale_events}) == 1 and sale_events[0].get("batch_id")
 
-    expected_cash = 57000
+    if args.kiosks:
+        sale = state["sales"][0]
+        tender = state["tenders"][0]
+        assert not sale.get("customer_id") and not state["customers"] and not state["deni_ledger"]
+        assert len(state["tenders"]) == 1 and tender["method"] == "cash"
+        assert (tender["amount"], tender["amount_tendered"], tender["change"]) == (3000, 5000, 2000)
+        go("/sell")
+        expect(page.get_by_role("button", name=re.compile(re.escape(product_name))).first).to_be_visible()
+        restored = books()
+        assert restored["sales"] == state["sales"] and restored["tenders"] == state["tenders"]
+        assert restored["products"][0]["stock_qty"] == 4
+        assert any(row["table"] == "sales" and row["row_id"] == sale_id and row["synced_at"] is None
+                   for row in restored["outbox"])
+
+    expected_cash = 50000 + sale_total - 3000
     if args.groceries:
-        page.get_by_role("button", name=re.compile("Audit Sugar")).first.click()
+        page.get_by_role("button", name=re.compile(re.escape(product_name))).first.click()
         page.get_by_role("button", name="Charge UGX 5,000", exact=True).click()
         page.get_by_role("button", name="Credit", exact=True).click()
         expect(page.get_by_role("button", name="Put on deni", exact=True)).to_be_disabled()
@@ -140,7 +170,8 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Save expense", exact=True).click()
     expect(page.get_by_text("Expense recorded.", exact=True)).to_be_visible()
     go("/shift/close")
-    expect(page.get_by_text(f"UGX {expected_cash:,}", exact=True)).to_be_visible()
+    expected_row = page.get_by_text("Expected cash", exact=True).locator("..")
+    expect(expected_row.get_by_text(f"UGX {expected_cash:,}", exact=True)).to_be_visible()
     page.locator("input").fill(str(expected_cash))
     page.get_by_role("button", name="Close till", exact=True).click()
     expect(page.get_by_text("Till closed", exact=True)).to_be_visible()
@@ -162,8 +193,8 @@ with sync_playwright() as p:
         assert page.get_by_role("button", name="Save product", exact=True).count() == 0
     page.evaluate("localStorage.setItem('duuka_user_id',localStorage.getItem('audit-owner-id'))")
     go("/app/products")
-    expect(page.get_by_role("heading", name="Audit Sugar", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name=product_name, exact=True)).to_be_visible()
     expect(page.get_by_text("Foreign Secret Product", exact=True)).to_have_count(0)
     assert not errors, errors
-    print(json.dumps({"offline_cash_sale": "passed", "stock": state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
+    print(json.dumps({"offline_cash_sale": "passed", "stock": state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "kiosks": "passed" if args.kiosks else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
     browser.close()
