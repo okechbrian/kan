@@ -21,6 +21,7 @@ interface PayModalProps {
   onConfirm: (tenders: PayTender[], customerId?: string | null) => void;
   onCancel: () => void;
   confirming?: boolean;
+  batchPicks?: readonly string[];
 }
 
 const TABS: { key: Tab; label: string }[] = [
@@ -46,6 +47,7 @@ export function PayModal({
   onConfirm,
   onCancel,
   confirming,
+  batchPicks,
 }: PayModalProps) {
   const [tab, setTab] = useState<Tab>("cash");
   const [cashTendered, setCashTendered] = useState(total);
@@ -142,6 +144,15 @@ export function PayModal({
             {ugx(total)}
           </p>
         </div>
+
+        {batchPicks && (
+          <section className="mb-4 rounded-xl bg-kan-teal/10 p-3 text-sm text-kan-navy" aria-label="Batches to issue">
+            <h3 className="font-bold">Batches to issue</h3>
+            <ul className="mt-1 space-y-1">
+              {batchPicks.map((pick, index) => <li key={index}>{pick}</li>)}
+            </ul>
+          </section>
+        )}
 
         <div className="mb-4 flex gap-1 rounded-xl bg-kan-navy/10 p-1">
           {TABS.map((t) => (

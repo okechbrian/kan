@@ -4,7 +4,8 @@ import { db } from "./db";
 import { generateId } from "./uuid";
 import { requireOwner, requireOpenShift } from "./session";
 import { syncNow } from "./sync";
-import {allocateBatches,batchBalance} from "./commerce/batch-ledger";
+import {allocateBatches,batchBalance,validBatchDate} from "./commerce/batch-ledger";
+import type { Product } from "./db";
 import { expectedCash } from "./till";
 
 export type SaleLineInput = {
@@ -22,6 +23,8 @@ export type TenderInput = {
   amountTendered?: number;
 };
 
+type DispensingPick = { batchId: string | null; qty: number; label: string };
+
 export type RecordSaleOpts = {
   shopId: string;
   shiftId: string;
@@ -30,7 +33,58 @@ export type RecordSaleOpts = {
   tenders: TenderInput[];
   customerId?: string | null;
   note?: string;
+  dispensingPicks?: readonly DispensingPick[];
 };
+
+async function saleBatches(product: Product) {
+  const batches = await db.batches.where("product_id").equals(product.id)
+    .filter(batch => batch.shop_id === product.shop_id).toArray();
+  const movements = await db.stock_movements.where("product_id").equals(product.id)
+    .filter(movement => movement.shop_id === product.shop_id).toArray();
+  for (const batch of batches) {
+    if (batch.ledger_tracked) batch.quantity = batchBalance(batch.id, movements);
+  }
+  return batches;
+}
+
+function dispenseAllocation(product: Product, batches: Awaited<ReturnType<typeof saleBatches>>, qty: number, at: string) {
+  const allocation = allocateBatches(batches.filter(batch => validBatchDate(batch.expiry_date)), qty, product.buying_price, at);
+  if (allocation.shortfall) {
+    throw new Error(`${product.name}: only ${qty - allocation.shortfall} of ${qty} units are available from dated, unexpired batches. Reduce the quantity or receive eligible stock.`);
+  }
+  return allocation;
+}
+
+async function describePick(product: Product, qty: number, batch?: Awaited<ReturnType<typeof saleBatches>>[number], dispensing = false) {
+  const warehouse = batch?.warehouse_id ? await db.warehouses.get(batch.warehouse_id) : null;
+  if (batch?.warehouse_id && warehouse?.shop_id !== product.shop_id) throw new Error("Batch location access denied");
+  const location = warehouse?.name ?? "Till / unassigned";
+  const expiry = dispensing && batch ? ` · expires ${batch.expiry_date}` : "";
+  return `${product.name}: ${qty} ${product.unit} from ${location}${batch ? ` · ${batch.batch_code}` : " · no batch"}${expiry}`;
+}
+
+export async function previewDispensing(shopId: string, lines: Pick<SaleLineInput, "productId" | "qty">[]) {
+  const at = new Date().toISOString();
+  return db.transaction("r", [db.products, db.batches, db.stock_movements, db.warehouses], async () => {
+    const reserved = new Map<string, number>();
+    const picks: DispensingPick[] = [];
+    for (const { productId, qty } of lines) {
+      const product = await db.products.get(productId);
+      if (!product?.active || product.shop_id !== shopId) throw new Error("Product not found");
+      const batches = product.expiry_tracked ? await saleBatches(product) : [];
+      for (const batch of batches) batch.quantity -= reserved.get(batch.id) ?? 0;
+      const allocation = dispenseAllocation(product, batches, qty, at);
+      for (const slice of allocation.slices) {
+        const batch = batches.find(lot => lot.id === slice.batchId);
+        if (!batch) throw new Error("Dispensing requires a dated batch");
+        reserved.set(batch.id, (reserved.get(batch.id) ?? 0) + slice.qty);
+        const label = await describePick(product, slice.qty, batch, true);
+        picks.push({ batchId: batch.id, qty: slice.qty, label });
+      }
+    }
+    return picks;
+  });
+}
 
 function validateSale(opts: RecordSaleOpts): number {
   const { lines, tenders } = opts;
@@ -105,9 +159,9 @@ export async function recordSale(
   }
 
   const saleId = generateId();
-  const now = new Date().toISOString();
   let cashChange = 0;
   const warnings:string[]=[],allocations:string[]=[];
+  const dispensingPicks: DispensingPick[] = [];
   const saleLines: {
     id: string;
     sale_id: string;
@@ -135,6 +189,7 @@ export async function recordSale(
 
   await db.transaction("rw", tables, async () => {
     await requireOpenShift(shopId, shiftId, userId);
+    const now = new Date().toISOString();
     const actor = await db.users.get(userId);
     if (customerId) {
       const customer = await db.customers.get(customerId);
@@ -154,18 +209,30 @@ export async function recordSale(
       else if(pricing.source==="promotion")assertPromotionPrice(parsePromotion(product.promotion),pricing,product.id,shopId,shop.business_id,now);
       else if(pricing.unitPrice!==quoted.unitPrice)throw new Error("Promotion changed. Review the cart before charging.");
 
-      const batches=product.expiry_tracked?await db.batches.where("product_id").equals(product.id).filter(b=>b.shop_id===shopId).toArray():[];
-      const movements=product.expiry_tracked?await db.stock_movements.where("product_id").equals(product.id).toArray():[];
-      for(const batch of batches)if(batch.ledger_tracked)batch.quantity=batchBalance(batch.id,movements)+stockMovements.filter(m=>m.batch_id===batch.id).reduce((sum,m)=>sum+m.qty_delta,0);
-      const allocation=product.expiry_tracked?allocateBatches(batches,line.qty,product.buying_price,now):{slices:[{batchId:null,qty:line.qty,cost:product.buying_price}],shortfall:0,expired:false};
+      const batches=product.expiry_tracked?await saleBatches(product):[];
+      for(const batch of batches)if(batch.ledger_tracked)batch.quantity+=stockMovements.filter(m=>m.batch_id===batch.id).reduce((sum,m)=>sum+m.qty_delta,0);
+      const allocation = opts.dispensingPicks ? dispenseAllocation(product, batches, line.qty, now)
+        : product.expiry_tracked ? allocateBatches(batches,line.qty,product.buying_price,now)
+          : {slices:[{batchId:null,qty:line.qty,cost:product.buying_price}],shortfall:0,expired:false};
       if(allocation.expired)warnings.push(`${product.name}: expired batches were excluded. Do not sell expired goods.`);
       if(allocation.shortfall)warnings.push(`${product.name}: ${allocation.shortfall} units recorded without a batch; review stock.`);
       for(const slice of allocation.slices){
-        if(product.expiry_tracked){const lot=batches.find(b=>b.id===slice.batchId);const location=lot?.warehouse_id?await db.warehouses.get(lot.warehouse_id):null;if(lot?.warehouse_id&&location?.shop_id!==shopId)throw new Error("Batch location access denied");allocations.push(`${product.name}: ${slice.qty} ${product.unit} from ${location?.name??"Till / unassigned"}${lot?` · ${lot.batch_code}`:" · no batch"}`);}
+        if (product.expiry_tracked) {
+          const label = await describePick(product, slice.qty, batches.find(batch => batch.id === slice.batchId), !!opts.dispensingPicks);
+          allocations.push(label);
+          if (opts.dispensingPicks) dispensingPicks.push({ batchId: slice.batchId, qty: slice.qty, label });
+        }
        saleLines.push({id:generateId(),sale_id:saleId,product_id:line.productId,qty:slice.qty,unit_price:line.unitPrice,line_total:line.unitPrice*slice.qty,buying_price_snapshot:slice.cost,batch_id:slice.batchId,pricing:JSON.stringify(pricing)});
        stockMovements.push({id:generateId(),shop_id:shopId,product_id:line.productId,type:"sale",qty_delta:-slice.qty,reason:"",user_id:userId,created_at:now,ref_id:saleId,batch_id:slice.batchId,unit_cost:slice.cost});
       }
 
+    }
+
+    const reviewedPicks = opts.dispensingPicks;
+    if (reviewedPicks && (reviewedPicks.length !== dispensingPicks.length ||
+        dispensingPicks.some((pick, index) => pick.batchId !== reviewedPicks[index].batchId ||
+          pick.qty !== reviewedPicks[index].qty || pick.label !== reviewedPicks[index].label))) {
+      throw new Error("Batch allocations changed. Review the cart and check the batches again.");
     }
 
     await db.sales.add({

@@ -213,3 +213,7 @@ Validate the existing Bars profile with offline fast-mover stock, cash and manua
 ### D90 Step 40.05 SMEs
 
 Validate the existing SME profile with an offline credit sale on a single till, then view combined and individual branch totals from the owner overview. Branch reporting preserves the till binding, pending sync work, stock and customer deni. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D91 Step 40.06 pharmacy
+
+The owner approved a dedicated pharmacy dispensing mode that requires enough ledger-backed stock with a valid, unexpired date for every unit. Allocate by Uganda-calendar FEFO, including the expiry day. Show the batch, expiry, quantity and stock location before payment. Recheck the reviewed allocations before posting and abort the whole sale if they change. The shared till keeps D62 shortage behavior. Each disconnected till uses its own stock records. Staff verify physical batches before issue. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

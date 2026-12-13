@@ -482,3 +482,9 @@ Run `python scripts/check-till-workflow.py --base http://localhost:3100 --bars` 
 ## Step 40.05 SMEs
 
 Run `python scripts/check-branch-overview.py --base http://localhost:3100 --smes` against a local production build. The browser records a UGX 5,000 offline credit sale and checks the seven remaining units, customer balance and pending sync. The owner overview uses mocked cloud data to verify UGX 22,000 combined sales and a selected branch with UGX 7,000 in credit sales. The local books and till binding stay intact across branch selection. This fixture does not count toward the seven real shop days.
+
+## Step 40.06 pharmacy
+
+From Business type, choose Pharmacy and open pharmacy dispensing. A till with tracked stock can also open dispensing directly from Sell. Receive stock with a batch and expiry first. Checkout shows which units to pick and verifies the same allocations inside the sale transaction. A shortage stops payment in dispensing mode. The shared till continues to record shortages under D62.
+
+Run `python scripts/check-batches.py --base http://localhost:3100 --pharmacy` against a local production build. The fixture checks offline shortage rejection, FEFO batch and cost allocation, the shared till shortage path, and UGX 85,000 cash close with zero variance. Unit coverage includes Uganda midnight and rejecting changed allocations. Stock eligibility reflects this device’s books. Match the displayed lots with the goods in hand, especially when two tills work offline. Seven real shop days, SMS delivery, Steps 21–24 and Resend remain pending.

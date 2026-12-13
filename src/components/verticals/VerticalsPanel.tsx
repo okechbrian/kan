@@ -34,8 +34,7 @@ export function VerticalsPanel() {
       <header>
         <h1 className="text-3xl font-black tracking-tight">Business type</h1>
         <p className="mt-2 text-sm text-ink/60">
-          Pick the profile closest to your shop. Wave 1 runs on the till today; the
-          others are planned.
+          Pick the profile closest to your shop.
         </p>
       </header>
 
@@ -65,6 +64,7 @@ export function VerticalsPanel() {
             </button>
           ))}
         </div>
+        {selected === "pharmacy" && <Link href="/sell#dispensing" className="btn-secondary mt-4">Open pharmacy dispensing</Link>}
         {starters.length > 0 ? (
           <div className="mt-4 rounded-xl bg-cream p-4">
             <p className="text-xs font-bold uppercase tracking-wide text-ink/40">

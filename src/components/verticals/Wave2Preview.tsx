@@ -3,18 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import {
-  dispenseBatches,
   productionPlan,
   slotsForDay,
   nextLaundryState,
   type Booking,
 } from "../../lib/verticals/wave2";
 import { StatusBadge } from "../site/StatusBadge";
-
-const DEMO_BATCHES = [
-  { id: "B1", productId: "p1", quantity: 5, expiryDate: "2026-12-01", warehouseId: "w1" },
-  { id: "B2", productId: "p1", quantity: 3, expiryDate: "2020-01-01", warehouseId: "w1" },
-];
 
 const BOOKINGS: Booking[] = [
   {
@@ -27,10 +21,8 @@ const BOOKINGS: Booking[] = [
 ];
 
 export function Wave2Preview() {
-  const [quantity, setQuantity] = useState(2);
   const [units, setUnits] = useState(4);
 
-  const dispense = dispenseBatches(DEMO_BATCHES, quantity, new Date("2026-11-25T00:00:00Z"));
   const ingredients = productionPlan(
     [
       { name: "Flour", gramsPerUnit: 500 },
@@ -49,27 +41,12 @@ export function Wave2Preview() {
         <StatusBadge state="soon" />
       </header>
       <p className="text-sm text-ink/60">
-        These helpers are built and tested, but the full workflows are not enabled in
-        the till yet. Nothing here changes stock or books an appointment.
+        Open the pharmacy till to issue stock. Bakery, restaurant, salon and laundry tools below are previews.
       </p>
 
       <section className="card">
         <h2 className="text-base font-bold">Pharmacy · batch dispensing</h2>
-        <label className="mt-3 block text-sm">
-          Quantity
-          <input
-            type="number"
-            min={1}
-            value={quantity}
-            onChange={(event) => setQuantity(parseInt(event.target.value, 10) || 1)}
-            className="mt-1 w-full rounded-xl border border-black/15 px-4 py-3"
-          />
-        </label>
-        <p className="mt-3 text-sm text-ink/60">
-          Allocations: {dispense.allocations.map((a) => `${a.batchId}×${a.quantity}`).join(", ") || "none"}
-          {dispense.shortfall > 0 ? ` · short ${dispense.shortfall}` : ""}
-          {dispense.blocked.length > 0 ? ` · expired skipped: ${dispense.blocked.join(", ")}` : ""}
-        </p>
+        <Link href="/sell#dispensing" className="btn-secondary mt-3">Open pharmacy dispensing</Link>
       </section>
 
       <section className="card">

@@ -20,12 +20,12 @@ describe("Kan R9 — vertical profiles", () => {
     expect(verticalsByWave(1)).toHaveLength(5);
     expect(verticalsByWave(2)).toHaveLength(5);
     expect(verticalsByWave(3)).toHaveLength(6);
-    expect(VERTICALS.filter((profile) => profile.state === "available")).toHaveLength(5);
+    expect(VERTICALS.filter((profile) => profile.state === "available")).toHaveLength(6);
   });
 
-  it("marks only wave 1 as available", () => {
+  it("marks wave 1 and pharmacy as available", () => {
     for (const profile of VERTICALS) {
-      expect(profile.state === "available").toBe(profile.wave === 1);
+      expect(profile.state === "available").toBe(profile.wave === 1 || profile.id === "pharmacy");
     }
   });
 
@@ -41,7 +41,8 @@ describe("Kan R9 — vertical profiles", () => {
 describe("Kan R9 — vertical workflows", () => {
   it("accepts wave 1 selections and rejects planned ones", () => {
     expect(validateVerticalSelection("groceries").ok).toBe(true);
-    expect(validateVerticalSelection("pharmacy")).toMatchObject({
+    expect(validateVerticalSelection("pharmacy").ok).toBe(true);
+    expect(validateVerticalSelection("bakeries")).toMatchObject({
       ok: false,
       error: "vertical_planned",
       wave: 2,
@@ -52,7 +53,7 @@ describe("Kan R9 — vertical workflows", () => {
   it("refuses capabilities for planned profiles", () => {
     expect(shopCanUse("groceries", "fast_movers")).toBe(true);
     expect(shopCanUse("smes", "multi_branch")).toBe(true);
-    expect(shopCanUse("pharmacy", "expiry")).toBe(false);
+    expect(shopCanUse("pharmacy", "expiry")).toBe(true);
   });
 
   it("gives starter products only for available profiles", () => {

@@ -1,24 +1,4 @@
-import { expiryStatus, fifoAllocate, type Batch } from "../commerce/inventory";
 import type { TransferLine } from "../commerce/inventory";
-
-export type DispenseResult = {
-  allocations: { batchId: string; quantity: number }[];
-  shortfall: number;
-  blocked: string[];
-};
-
-export function dispenseBatches(batches: Batch[], quantity: number, today = new Date()) {
-  const usable = batches.filter((batch) => expiryStatus(batch.expiryDate, today) !== "expired");
-  const blocked = batches
-    .filter((batch) => expiryStatus(batch.expiryDate, today) === "expired")
-    .map((batch) => batch.id);
-  const result = fifoAllocate(usable, quantity);
-  return {
-    allocations: result.allocations,
-    shortfall: result.shortfall,
-    blocked,
-  } satisfies DispenseResult;
-}
 
 export type Ingredient = { name: string; gramsPerUnit: number };
 

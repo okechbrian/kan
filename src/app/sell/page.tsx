@@ -10,7 +10,7 @@ import { ugx } from "../../lib/money";
 import { findByCode } from "../../lib/hardware/barcode";
 import { isLowStock } from "../../lib/commerce/catalogue";
 import {quotePricing,parsePricing,overridePricing} from "../../lib/commerce/pricing";
-import { recordSale } from "../../lib/sale";
+import { previewDispensing, recordSale } from "../../lib/sale";
 import { CartSheet, type CartLine } from "../../components/CartSheet";
 import { PayModal, type PayTender } from "../../components/PayModal";
 import { BottomNav } from "../../components/BottomNav";
@@ -19,6 +19,24 @@ import { KanLogo } from "../../components/brand/KanLogo";
 import { ReceiptModal, type ReceiptData } from "../../components/ReceiptModal";
 
 export default function SellPage() {
+  const [dispensing, setDispensing] = useState<boolean | null>(null);
+  useEffect(() => {
+    const readMode = () => setDispensing(window.location.hash === "#dispensing");
+    readMode();
+    window.addEventListener("hashchange", readMode);
+    return () => window.removeEventListener("hashchange", readMode);
+  }, []);
+
+  function changeMode(value: boolean) {
+    window.history.replaceState(window.history.state, "", value ? "/sell#dispensing" : "/sell");
+    setDispensing(value);
+  }
+
+  if (dispensing === null) return <p className="p-4">Loading till...</p>;
+  return <SellTill key={dispensing ? "dispensing" : "sale"} dispensing={dispensing} setDispensing={changeMode} />;
+}
+
+function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispensing: (value: boolean) => void }) {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
   const [shift, setShift] = useState<Shift | null>(null);
@@ -29,6 +47,8 @@ export default function SellPage() {
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [showPay, setShowPay] = useState(false);
+  const [picks, setPicks] = useState<Awaited<ReturnType<typeof previewDispensing>>>([]);
+  const [dispensingError, setDispensingError] = useState("");
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [toast, setToast] = useState("");
@@ -122,6 +142,34 @@ export default function SellPage() {
 
   const cartTotal = cart.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
 
+  async function charge() {
+    let changed = false;
+    const refreshed = cart.map(line => {
+      const product = products.find(p => p.id === line.productId);
+      if (!product) return line;
+      const quote = quotePricing(product, businessId);
+      const old = line.pricing ? parsePricing(line.pricing) : null;
+      const next = old?.source === "override" ? overridePricing(quote, line.unitPrice, old.reason, role) : quote;
+      if (JSON.stringify(next) !== line.pricing) changed = true;
+      return { ...line, unitPrice: next.unitPrice, pricing: JSON.stringify(next) };
+    });
+    if (changed) {
+      setCart(refreshed);
+      setToast("Prices refreshed. Review the cart, then charge.");
+      return;
+    }
+    if (dispensing && shift) {
+      setDispensingError("");
+      try {
+        setPicks(await previewDispensing(shift.shop_id, refreshed));
+      } catch (error) {
+        setDispensingError(error instanceof Error ? error.message : "Could not check batches.");
+        return;
+      }
+    }
+    setShowPay(true);
+  }
+
   const handleConfirmSale = async (
     tenders: PayTender[],
     customerId?: string | null
@@ -149,6 +197,7 @@ export default function SellPage() {
         })),
         tenders,
         customerId,
+        dispensingPicks: dispensing ? picks : undefined,
       });
       const items = await db.products
         .where("shop_id")
@@ -170,6 +219,11 @@ export default function SellPage() {
       setToast("Sold");
       setTimeout(() => setToast(""), 4500);
     } catch (err) {
+      if (dispensing) {
+        setShowPay(false);
+        setDispensingError(err instanceof Error ? err.message : "Dispensing could not be recorded.");
+        return;
+      }
       setToast(err instanceof Error ? err.message : "Sale failed");
       setTimeout(() => setToast(""), 2500);
     } finally {
@@ -206,7 +260,19 @@ export default function SellPage() {
         </div>
       </header>
 
-        {products.some(p=>p.expiry_tracked)?<p className="mx-4 my-3 rounded-xl bg-amber-50 p-3 text-sm text-kan-navy">Batch tracking: expired lots are excluded. Shortages remain unallocated and never block a sale. Do not sell expired goods.</p>:null}
+      {dispensing ? (
+        <section className="mx-4 my-3 rounded-xl bg-kan-teal/10 p-3 text-sm text-kan-navy">
+          <h2 className="font-bold">Pharmacy dispensing</h2>
+          <p>Check the listed batches against the goods in hand. Every unit needs a dated, unexpired batch in this till’s stock records.</p>
+          <button type="button" disabled={cart.length > 0} onClick={() => setDispensing(false)} className="min-h-11 font-semibold underline disabled:opacity-50">Return to shared till</button>
+        </section>
+      ) : products.some(p=>p.expiry_tracked) ? (
+        <div className="mx-4 my-3 rounded-xl bg-amber-50 p-3 text-sm text-kan-navy">
+          <p>Batch tracking: expired lots are excluded. Shortages remain unallocated and never block a sale. Do not sell expired goods.</p>
+          <button type="button" disabled={cart.length > 0} onClick={() => setDispensing(true)} className="min-h-11 font-semibold underline disabled:opacity-50">Open pharmacy dispensing</button>
+        </div>
+      ) : null}
+      {dispensingError && <p role="alert" className="mx-4 my-3 rounded-xl bg-kan-guava/20 p-3 text-sm font-semibold text-kan-navy">{dispensingError}</p>}
       {saleWarnings.length?<div role="status" className="mx-4 my-3 rounded-xl bg-amber-50 p-3 text-sm text-kan-navy">{saleWarnings.map((warning,index)=><p key={index} className="break-words">{warning}</p>)}</div>:null}
       {lowStockCount > 0 && (
         <div className="flex items-center gap-2 border-b border-kan-guava/40 bg-kan-guava/20 px-4 py-2 print:hidden">
@@ -321,7 +387,7 @@ export default function SellPage() {
         canOverride={role==="owner"}
         onPrice={(id,price,reason)=>{try{const product=products.find(p=>p.id===id);if(!product)return;const snapshot=overridePricing(quotePricing(product,businessId),price,reason,role);setToast("");setCart(cart.map(l=>l.productId===id?{...l,unitPrice:price,pricing:JSON.stringify(snapshot)}:l));}catch(e){setToast(e instanceof Error?e.message:"Price could not be applied");}}}
         onResetPrice={id=>{const product=products.find(p=>p.id===id);if(!product)return;const quote=quotePricing(product,businessId);setToast("");setCart(cart.map(l=>l.productId===id?{...l,unitPrice:quote.unitPrice,pricing:JSON.stringify(quote)}:l));}}
-        onCharge={()=>{let changed=false;const refreshed=cart.map(line=>{const product=products.find(p=>p.id===line.productId);if(!product)return line;const quote=quotePricing(product,businessId),old=line.pricing?parsePricing(line.pricing):null;const next=old?.source==="override"?overridePricing(quote,line.unitPrice,old.reason,role):quote;if(JSON.stringify(next)!==line.pricing)changed=true;return {...line,unitPrice:next.unitPrice,pricing:JSON.stringify(next)};});if(changed){setCart(refreshed);setToast("Prices refreshed. Review the cart, then charge.");}else setShowPay(true);}}
+        onCharge={() => void charge()}
       />
 
       </div>
@@ -333,6 +399,7 @@ export default function SellPage() {
           onConfirm={handleConfirmSale}
           onCancel={() => setShowPay(false)}
           confirming={saving}
+          batchPicks={dispensing ? picks.map(pick => pick.label) : undefined}
         />
       )}
 

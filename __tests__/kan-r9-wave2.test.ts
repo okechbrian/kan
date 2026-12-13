@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  dispenseBatches,
   productionPlan,
   validateTableOrder,
   bookingsConflict,
@@ -10,11 +9,6 @@ import {
   type Booking,
 } from "../src/lib/verticals/wave2";
 
-const today = new Date("2026-11-25T00:00:00Z");
-const batches = [
-  { id: "B1", productId: "p1", quantity: 5, expiryDate: "2026-12-01" },
-  { id: "B2", productId: "p1", quantity: 3, expiryDate: "2020-01-01" },
-];
 
 const booking: Booking = {
   id: "bk1",
@@ -25,14 +19,6 @@ const booking: Booking = {
 };
 
 describe("Kan R9 wave 2 — workflow helpers", () => {
-  it("dispenses from unexpired batches only", () => {
-    const result = dispenseBatches(batches, 4, today);
-    expect(result.allocations).toEqual([{ batchId: "B1", quantity: 4 }]);
-    expect(result.blocked).toEqual(["B2"]);
-    expect(result.shortfall).toBe(0);
-    expect(dispenseBatches(batches, 8, today).shortfall).toBe(3);
-  });
-
   it("scales a recipe with integer grams", () => {
     expect(
       productionPlan(
