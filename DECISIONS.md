@@ -209,3 +209,7 @@ Validate the existing food-shop profile using a staple fast mover, offline split
 ### D89 Step 40.04 bars
 
 Validate the existing Bars profile with offline fast-mover stock, cash and manual MoMo takings, and cash close reconciliation. Bar tabs and automated payment settlement remain deferred. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D90 Step 40.05 SMEs
+
+Validate the existing SME profile with an offline credit sale on a single till, then view combined and individual branch totals from the owner overview. Branch reporting preserves the till binding, pending sync work, stock and customer deni. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
