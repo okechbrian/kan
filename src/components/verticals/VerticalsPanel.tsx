@@ -65,6 +65,12 @@ export function VerticalsPanel() {
           ))}
         </div>
         {selected === "pharmacy" && <Link href="/sell#dispensing" className="btn-secondary mt-4">Open pharmacy dispensing</Link>}
+        {selected === "bakeries" && (
+          <div className="mt-4 space-y-2">
+            <p className="text-sm text-ink/70">Create a recipe for your finished product. In the paired branch, post the bake with actual yield, expiry and any waste.</p>
+            <Link href="/app/production" className="btn-secondary">Open bakery production</Link>
+          </div>
+        )}
         {starters.length > 0 ? (
           <div className="mt-4 rounded-xl bg-cream p-4">
             <p className="text-xs font-bold uppercase tracking-wide text-ink/40">

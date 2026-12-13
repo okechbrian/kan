@@ -25,8 +25,9 @@ async function main() {
       requestId: randomUUID(), version: 0, yieldQty: 5, ingredients: [{ productId: f.item, quantity: 1 }], actor: owner });
     assert.equal(recipe.status, 200, recipe.data.error);
     const path = "/api/platform/production";
+    const expiry = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
     const command = (code, usable, reason) => ({ shopId: f.shop, recipeId: recipe.data.id, requestId: randomUUID(),
-      runs: 1, usable, code, reason, expiry: null, warehouseId: null, confirmed: true, actor: owner });
+      runs: 1, usable, code, reason, expiry, warehouseId: null, confirmed: true, actor: owner });
     const first = command("TEST-WASTE", 4, "Yield loss");
     assert.equal((await request(path, first, f.otherToken)).status, 403);
     assert.equal((await request(path, { ...first, actor: { id: f.attendant, pin: f.attendantPin } })).status, 403);
@@ -51,6 +52,11 @@ async function main() {
     assert.equal(afterWaste.manifest.wasteQty, 1);
     assert.equal(afterWaste.manifest.inputs[0].batchId, source.id);
     assert.deepEqual(afterWaste.manifest.outputs.map(row => [row.quantity, row.unitCost]), [[3, 254], [1, 255]]);
+    assert.equal(afterWaste.manifest.expiry, expiry);
+    const outputLots = await db.batch.findMany({ where: { shop_id: f.shop, product_id: f.selectedLater, receive_id: runId } });
+    assert.equal(outputLots.length, 2);
+    assert.equal(outputLots.reduce((sum, lot) => sum + lot.quantity * lot.unit_cost, 0), 1017);
+    assert.ok(outputLots.every(lot => lot.expiry_date?.toISOString().slice(0, 10) === expiry));
     assert.equal((await db.stockMovement.findMany({ where: { shop_id: f.shop, ref_id: runId } })).length, 3);
     assert.equal((await db.batch.findUniqueOrThrow({ where: { id: source.id } })).quantity, 1);
 

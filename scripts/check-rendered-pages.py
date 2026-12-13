@@ -1,7 +1,7 @@
 """Render built pages with Playwright and report HTTP, JS and overflow failures."""
 import argparse
 import os
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("base", nargs="?", default="http://localhost:3100")
@@ -34,6 +34,25 @@ with sync_playwright() as p:
                 except Exception as error:
                     failures.append({"width": width, "route": route, "error": str(error)})
             print(f"Checked {len(routes)} routes at {width}px", flush=True)
+        context.route("**/api/pair/create", lambda route: route.fulfill(status=503, json={"error": "isolated browser fixture"}))
+        page.goto(args.base.rstrip("/") + "/setup", wait_until="networkidle")
+        page.get_by_role("button", name="Create new shop", exact=True).click()
+        page.get_by_placeholder("Your name", exact=True).fill("Bakery owner")
+        page.get_by_placeholder("Shop name (e.g. Entebbe Main)").fill("Bakery render fixture")
+        page.get_by_placeholder("Owner PIN (4-6 digits)").fill("5678")
+        page.get_by_role("button", name="Create shop", exact=True).click()
+        page.get_by_role("button", name="Continue to till", exact=True).click()
+        page.goto(args.base.rstrip("/") + "/pin", wait_until="networkidle")
+        for digit in "5678":
+            page.get_by_role("button", name=digit, exact=True).click()
+        page.wait_for_url("**/shift/open")
+        for width in [360, 1440]:
+            page.set_viewport_size({"width": width, "height": 800})
+            page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
+            page.get_by_role("button", name="Bakeries", exact=True).click()
+            page.get_by_role("link", name="Open bakery production", exact=True).click()
+            expect(page.get_by_role("heading", name="Production & recipes", exact=True)).to_be_visible()
+            print(f"Bakery production entry passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
