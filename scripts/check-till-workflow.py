@@ -13,13 +13,17 @@ vertical.add_argument("--groceries", action="store_true", help="Include the groc
 vertical.add_argument("--kiosks", action="store_true", help="Verify the kiosk cash and change workflow")
 vertical.add_argument("--food-shops", action="store_true", help="Verify the food-shop split cash and credit workflow")
 vertical.add_argument("--bars", action="store_true", help="Verify bar stock and cash versus manually confirmed MoMo takings")
+vertical.add_argument("--superstores", action="store_true", help="Verify scanner keyboard input and manual fallback offline")
 args = parser.parse_args()
 product_name = "Water 500ml" if args.kiosks else "Rice 1kg" if args.food_shops else "Beer 500ml" if args.bars else "Audit Sugar"
 unit_price = 1500 if args.kiosks else 3000 if args.bars else 5000
 opening_stock = 6 if args.kiosks else 20
-sale_total = 2 * unit_price
+secondary_name = "Audit Soap"
+primary_barcode = "001234567890"
+secondary_sku = "SOAP-TEST-01"
+sale_total = 2 * unit_price + (4000 if args.superstores else 0)
 customer_name = "Food shop customer" if args.food_shops else "Grocery credit customer"
-vertical_selected = args.groceries or args.kiosks or args.food_shops or args.bars
+vertical_selected = args.groceries or args.kiosks or args.food_shops or args.bars or args.superstores
 
 with sync_playwright() as p:
     options = {"headless": True}
@@ -42,7 +46,7 @@ with sync_playwright() as p:
         return page.evaluate("""async () => {
           const database = await new Promise((resolve,reject) => {const request=indexedDB.open('duuka');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
           const result={};
-          for (const name of ['shops','users','products','sales','shifts','tenders','cash_movements','outbox','customers','deni_ledger']) {
+          for (const name of ['shops','users','products','sales','sale_lines','shifts','tenders','cash_movements','outbox','customers','deni_ledger']) {
             result[name]=await new Promise((resolve,reject)=>{const request=database.transaction(name).objectStore(name).getAll();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
           }
           database.close(); return result;
@@ -71,20 +75,40 @@ with sync_playwright() as p:
         expect(page.get_by_text(product_name, exact=True)).to_be_visible()
         assert page.evaluate("localStorage.getItem('kan_vertical')") == ("kiosks" if args.kiosks else "bars" if args.bars else "food_shops")
 
+    if args.superstores:
+        go("/app/verticals")
+        page.get_by_role("button", name="Superstores", exact=True).click()
+        till = page.get_by_role("link", name="Open superstore till", exact=True)
+        expect(till).to_have_attribute("href", "/sell")
+        assert page.evaluate("localStorage.getItem('kan_vertical')") == "superstores"
+
     go("/app/products")
     page.get_by_label("Product name", exact=True).fill(product_name)
     page.get_by_label("Buy (UGX)", exact=True).fill("900" if args.kiosks else "2000" if args.bars else "4000")
     page.get_by_label("Sell (UGX)", exact=True).fill(str(unit_price))
     page.get_by_label("Opening qty", exact=True).fill(str(opening_stock))
+    if args.superstores:
+        page.get_by_label("Barcode (optional)", exact=True).fill(primary_barcode)
     if vertical_selected:
         page.get_by_label("Show in fast movers", exact=True).check()
     page.get_by_role("button", name="Save product", exact=True).click()
     expect(page.get_by_text("Product added.", exact=True)).to_be_visible()
 
+    if args.superstores:
+        go("/app/products")
+        page.get_by_label("Product name", exact=True).fill(secondary_name)
+        page.get_by_label("Buy (UGX)", exact=True).fill("1200")
+        page.get_by_label("Sell (UGX)", exact=True).fill("2000")
+        page.get_by_label("Opening qty", exact=True).fill("30")
+        page.get_by_label("SKU / QR code (optional)", exact=True).fill(secondary_sku)
+        page.get_by_role("button", name="Save product", exact=True).click()
+        expect(page.get_by_text("Product added.", exact=True)).to_be_visible()
+
     page.evaluate("async () => { await navigator.serviceWorker.ready; }")
     page.reload(wait_until="networkidle")
     if args.groceries or args.food_shops:
         go("/customers")
+        expect(page.get_by_text("Loading...", exact=True)).to_be_hidden(timeout=20000)
         page.get_by_role("button", name="+ Add", exact=True).click()
         page.get_by_placeholder("Name *", exact=True).fill(customer_name)
         page.get_by_role("button", name="Save customer", exact=True).click()
@@ -107,10 +131,23 @@ with sync_playwright() as p:
         assert cart.bounding_box()["x"] > product.bounding_box()["x"] + product.bounding_box()["width"]
     else:
         expect(cart).to_be_hidden()
-    product.click()
+    if args.superstores:
+        scanner = page.get_by_role("textbox", name="Find item or scan barcode", exact=True)
+        scanner.press_sequentially("99999999")
+        scanner.press("Enter")
+        expect(page.get_by_text("No active product matches this code", exact=True)).to_be_visible()
+        expect(cart.get_by_role("button", name=re.compile("Charge UGX"))).to_have_count(0)
+        scanner.fill("")
+        for code in [primary_barcode, primary_barcode, secondary_sku]:
+            scanner.press_sequentially(code)
+            scanner.press("Enter")
+            expect(scanner).to_have_value("")
+        page.get_by_role("button", name=re.compile(secondary_name)).first.click()
+    else:
+        product.click()
+        page.get_by_role("button", name=f"Increase {product_name}", exact=True).click()
     expect(cart).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name=f"Increase {product_name}", exact=True).click()
     page.get_by_role("button", name=f"Charge UGX {sale_total:,}", exact=True).click()
     if args.kiosks:
         page.get_by_role("textbox").last.fill("5000")
@@ -122,7 +159,21 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Close receipt", exact=True).click()
     state = books()
     assert len(state["sales"]) == 1 and state["sales"][0]["total"] == sale_total
-    assert state["products"][0]["stock_qty"] == opening_stock - 2
+    primary = next(row for row in state["products"] if row["name"] == product_name)
+    assert primary["stock_qty"] == opening_stock - 2
+    if args.superstores:
+        secondary = next(row for row in state["products"] if row["name"] == secondary_name)
+        assert secondary["stock_qty"] == 28
+        assert primary["barcode"] == primary_barcode
+        assert {row["product_id"]: (row["qty"], row["line_total"]) for row in state["sale_lines"]} == {
+            primary["id"]: (2, 10000), secondary["id"]: (2, 4000)
+        }
+        cash = state["tenders"][0]
+        assert (cash["method"], cash["amount"], cash["change"]) == ("cash", 14000, 0)
+        assert len(state["tenders"]) == 1 and not state["deni_ledger"]
+        go("/sell")
+        expect(page.get_by_role("button", name=re.compile(re.escape(product_name))).first).to_be_visible()
+        assert books()["sales"] == state["sales"] and books()["sale_lines"] == state["sale_lines"]
     assert any(row["table"] == "sales" and row["synced_at"] is None for row in state["outbox"])
     sale_id = state["sales"][0]["id"]
     sale_events = [row for row in state["outbox"] if row["row_id"] == sale_id or json.loads(row["payload"]).get("sale_id") == sale_id or json.loads(row["payload"]).get("ref_id") == sale_id]
@@ -249,5 +300,5 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading", name=product_name, exact=True)).to_be_visible()
     expect(page.get_by_text("Foreign Secret Product", exact=True)).to_have_count(0)
     assert not errors, errors
-    print(json.dumps({"offline_cash_sale": "passed", "stock": state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "kiosks": "passed" if args.kiosks else None, "food_shops": "passed" if args.food_shops else None, "bars": "passed" if args.bars else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
+    print(json.dumps({"offline_cash_sale": "passed", "stock": {row["name"]: row["stock_qty"] for row in state["products"]} if args.superstores else state["products"][0]["stock_qty"], "groceries": "passed" if args.groceries else None, "kiosks": "passed" if args.kiosks else None, "food_shops": "passed" if args.food_shops else None, "bars": "passed" if args.bars else None, "superstores": "passed" if args.superstores else None, "cash_expense": "passed", "expected_cash": expected_cash, "close_variance": 0, "attendant_dashboard_denial": "passed", "selected_shop_isolation": "passed", "page_errors": errors}))
     browser.close()

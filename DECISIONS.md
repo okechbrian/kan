@@ -233,3 +233,7 @@ Use D82 and D83 for the spa and salon pack. The paired owner manages the service
 ### D95 Step 40.10 laundries
 
 The paired owner records drop-offs with a customer name, item description and piece count. Tickets have four stages: received, washing, ready and collected. Collection confirms the physical handover of all pieces. Tickets track custody independently of the till and booking ledger. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D96 Step 40.11 superstores
+
+Use the D58 barcode and SKU lookup at the shared till. Scan or type a code and press Enter, or choose a product manually. Validate a mixed basket with repeated scans, exact cash totals, branch stock and cash close while offline. Physical scanner acceptance follows the hardware step, and per-unit serial workflows follow the electrical pack. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
