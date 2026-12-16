@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { nextLaundryState } from "../../lib/verticals/wave2";
 import { StatusBadge } from "../site/StatusBadge";
 
 export function Wave2Preview() {
@@ -32,10 +31,7 @@ export function Wave2Preview() {
 
       <section className="card">
         <h2 className="text-base font-bold">Laundry · ticket flow</h2>
-        <p className="mt-3 text-sm text-ink/60">
-          received → washing → ready → collected. Next after &ldquo;ready&rdquo; is{" "}
-          {nextLaundryState("ready") ?? "none"}.
-        </p>
+        <Link href="/app/laundry" className="btn-secondary mt-3">Open laundry tickets</Link>
       </section>
 
       <Link href="/app/verticals" className="btn-secondary">

@@ -140,6 +140,7 @@ model Shop {
   purchases        Purchase[]
   purchase_events  PurchaseEvent[]
   bookings         Booking[]
+  laundry_tickets  LaundryTicket[]
   booking_services BookingService[]
   booking_hours    BookingHours[]
   recipe_versions  RecipeVersion[]
@@ -915,4 +916,20 @@ model HeldOrder {
   @@unique([shop_id, reference])
   @@index([shop_id, status, created_at, id])
   @@index([business_id, created_at])
+}
+
+model LaundryTicket {
+  id            String   @id
+  shop_id       String
+  number        Int
+  customer_name String
+  items         String
+  piece_count   Int
+  status        String   @default("received")
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+  shop          Shop     @relation(fields: [shop_id], references: [id], onDelete: Cascade)
+
+  @@unique([shop_id, number])
+  @@index([shop_id, status, number])
 }

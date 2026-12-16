@@ -229,3 +229,7 @@ Use shared owner-only held orders for restaurant tables. A branch may have one o
 ### D94 Step 40.09 spas and salons
 
 Use D82 and D83 for the spa and salon pack. The paired owner manages the service catalogue, staff hours and appointments in Uganda time. Existing appointments keep their agreed duration and price. Record externally confirmed payments and refunds in the booking ledger and view reminders in the calendar. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D95 Step 40.10 laundries
+
+The paired owner records drop-offs with a customer name, item description and piece count. Tickets have four stages: received, washing, ready and collected. Collection confirms the physical handover of all pieces. Tickets track custody independently of the till and booking ledger. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
