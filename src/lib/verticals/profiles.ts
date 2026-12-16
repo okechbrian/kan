@@ -28,7 +28,7 @@ export const VERTICALS: VerticalProfile[] = [
   { id: "smes", name: "SMEs", wave: 1, state: "available", summary: "One owner, many branches, one set of books.", capabilities: ["multi_branch", "credit"], reorderLevel: 5 },
   { id: "pharmacy", name: "Pharmacy", wave: 2, state: "available", summary: "Track expiry by batch and issue stock from dated, unexpired batches in the pharmacy till.", capabilities: ["expiry", "batches"], reorderLevel: 5 },
   { id: "bakeries", name: "Bakeries", wave: 2, state: "available", summary: "Save recipes, post dated bake batches, and track ingredient cost and lost yield.", capabilities: ["batches", "recipes"], reorderLevel: 5 },
-  { id: "restaurants", name: "Restaurants", wave: 2, state: "planned", summary: "Menus, tables and online orders.", capabilities: ["tables", "delivery"], reorderLevel: 5 },
+  { id: "restaurants", name: "Restaurants", wave: 2, state: "available", summary: "Menus, tables and online orders.", capabilities: ["tables", "delivery"], reorderLevel: 5 },
   { id: "spas_salons", name: "Spas and salons", wave: 2, state: "planned", summary: "Bookings, staff schedules and services.", capabilities: ["bookings"], reorderLevel: 3 },
   { id: "laundries", name: "Laundries", wave: 2, state: "planned", summary: "Order tracking from drop-off to collection.", capabilities: ["bookings", "delivery"], reorderLevel: 3 },
   { id: "superstores", name: "Superstores", wave: 3, state: "planned", summary: "Barcode scanning and high-volume checkout.", capabilities: ["fast_movers", "serials"], reorderLevel: 5 },

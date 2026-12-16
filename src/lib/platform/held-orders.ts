@@ -5,7 +5,7 @@ import {PlatformError,type SessionContext} from "./service";
 import {authenticateTillActor} from "../till-auth";
 import {applySyncBatch,deviceIdentity,SyncError,SYNC_TRANSACTION_OPTIONS} from "../server-sync";
 import {allocateBatches,batchBalance} from "../commerce/batch-ledger";
-import {parseHeldCommand,currentHeldQuote,heldTotal,heldSaleMutations,type HeldManifest,type HeldOverride,type HeldSaleSlice} from "../commerce/held-orders";
+import {parseHeldCommand,currentHeldQuote,heldTotal,heldSaleMutations,tableReferencePrefix,type HeldManifest,type HeldOverride,type HeldSaleSlice} from "../commerce/held-orders";
 import {loyaltyDiscount} from "../commerce/loyalty";
 import {loyaltyBalance,loyaltyRedemptionAction} from "./loyalty";
 type Tx=Prisma.TransactionClient;
@@ -52,6 +52,11 @@ export async function mutateHeldOrder(db:PrismaClient,ctx:SessionContext,token:s
   let saleId:string|null=null,metadata:any={fingerprint,note:c.note};
   if(c.action==='create'){
    if(await tx.heldOrder.findUnique({where:{id:c.heldId}})||await tx.heldOrder.findUnique({where:{shop_id_reference:{shop_id:c.shopId,reference:c.reference}}}))fail('Order reference already exists');
+   const tablePrefix = /^Table order \/ [1-9][0-9]{0,2} \/ /.exec(c.reference)?.[0];
+   if (tablePrefix && await tx.heldOrder.findFirst({
+    where: { shop_id: c.shopId, status: { in: ["held", "invoiced"] }, reference: { startsWith: tablePrefix } },
+    select: { id: true },
+   })) fail("This table already has an open order. Refresh and resume it.");
    const person=await customer(tx,c.customerId,c.shopId),products=await tx.product.findMany({where:{shop_id:c.shopId,id:{in:c.lines.map(l=>l.productId)}}});const lines=pure(()=>currentHeldQuote(c.lines,products,ctx.businessId,c.shopId));pure(()=>heldTotal(lines));const m={version:1,lines};
    await tx.heldOrder.create({data:{id:c.heldId,business_id:ctx.businessId,shop_id:c.shopId,reference:c.reference,customer_id:person?.id??null,customer_name:person?.name??'',customer_phone:person?.phone??'',manifest:m as any,created_by:auth.actor.id,note:c.note}});metadata={...metadata,manifest:m,customer:{id:person?.id??null,name:person?.name??'',phone:person?.phone??''},revision:1};
   }else{
@@ -78,12 +83,12 @@ export async function mutateHeldOrder(db:PrismaClient,ctx:SessionContext,token:s
    await tx.heldOrder.update({where:{id:order.id},data:update});metadata.revision=order.revision+1;
   }
   await tx.auditEvent.create({data:{id:auditId,business_id:ctx.businessId,account_id:ctx.accountId,action:'held.'+c.action,target_type:'held_order',target_id:c.heldId,metadata:JSON.stringify(metadata)}});return {heldId:c.heldId,saleId,replayed:false};
- },SYNC_TRANSACTION_OPTIONS).catch(e=>{if(e instanceof SyncError)throw new PlatformError(e.message,e.status);if(e?.code==='P2002')throw new PlatformError('Retry the same saved order command',503);throw e;});if('denied' in result)throw new PlatformError(result.error!,result.denied!);return result;
+ },SYNC_TRANSACTION_OPTIONS).catch(e=>{if(e instanceof SyncError)throw new PlatformError(e.message,e.status);if(e?.code==='P2002'||e?.code==='P2034')throw new PlatformError('Retry the same saved order command',503);throw e;});if('denied' in result)throw new PlatformError(result.error!,result.denied!);return result;
 }
 export async function readHeldOrders(db:PrismaClient,ctx:SessionContext,token:string,q:URLSearchParams){return db.$transaction(async tx=>{
  await owner(tx,ctx,token);const shopId=q.get('shop');if(!shopId)fail('Choose a branch',400);await branch(tx,ctx,shopId);const search=(q.get('q')??'').trim().slice(0,120),personSearch=(q.get('customerSearch')??'').trim().slice(0,120),state=q.get('state')??'open',id=q.get('held'),cursor=q.get('cursor');if(!['all','open','held','invoiced','completed','cancelled'].includes(state))fail('Invalid order state',400);
  if(cursor)await selected(tx,ctx,shopId,cursor);
- const [shops,products,customers,orders]=await Promise.all([tx.shop.findMany({where:{business_id:ctx.businessId,active:true},select:{id:true,name:true}}),tx.product.findMany({where:{shop_id:shopId,active:true,...(search?{OR:[{name:{contains:search,mode:'insensitive'}},{sku_code:{contains:search,mode:'insensitive'}}]}:{})},select:{id:true,name:true,unit:true,sku_code:true,selling_price:true},orderBy:{name:'asc'},take:201}),tx.customer.findMany({where:{shop_id:shopId,...(personSearch?{OR:[{name:{contains:personSearch,mode:'insensitive'}},{phone:{contains:personSearch}}]}:{})},select:{id:true,name:true,phone:true},orderBy:{name:'asc'},take:201}),tx.heldOrder.findMany({where:{shop_id:shopId,business_id:ctx.businessId,...(state==='all'?{}:state==='open'?{status:{in:['held','invoiced']}}:{status:state})},orderBy:[{created_at:'desc'},{id:'desc'}],take:51,...(cursor?{cursor:{id:cursor},skip:1}:{}),include:{sale:{select:{id:true,status:true,total:true}}}})]);
+ const [shops,products,customers,orders]=await Promise.all([tx.shop.findMany({where:{business_id:ctx.businessId,active:true},select:{id:true,name:true}}),tx.product.findMany({where:{shop_id:shopId,active:true,...(search?{OR:[{name:{contains:search,mode:'insensitive'}},{sku_code:{contains:search,mode:'insensitive'}}]}:{})},select:{id:true,name:true,unit:true,sku_code:true,selling_price:true},orderBy:{name:'asc'},take:201}),tx.customer.findMany({where:{shop_id:shopId,...(personSearch?{OR:[{name:{contains:personSearch,mode:'insensitive'}},{phone:{contains:personSearch}}]}:{})},select:{id:true,name:true,phone:true},orderBy:{name:'asc'},take:201}),tx.heldOrder.findMany({where:{shop_id:shopId,business_id:ctx.businessId,...(q.get("tables")==="1"?{reference:{startsWith:tableReferencePrefix}}:{}),...(state==='all'?{}:state==='open'?{status:{in:['held','invoiced']}}:{status:state})},orderBy:[{created_at:'desc'},{id:'desc'}],take:51,...(cursor?{cursor:{id:cursor},skip:1}:{}),include:{sale:{select:{id:true,status:true,total:true}}}})]);
  let order:any=null,history:any[]=[],quote:any=null,quoteError='',historyNext:string|null=null;if(id){order=await selected(tx,ctx,shopId,id);if(['held','invoiced'].includes(order.status)){try{const {slices:unused,...publicQuote}=await heldCheckoutQuote(tx,ctx,order);void unused;quote=publicQuote;}catch(e){if(!(e instanceof PlatformError))throw e;quoteError=e.code;}}
  const hc=q.get('historyCursor');if(hc){const prior=await tx.auditEvent.findUnique({where:{id:hc}});if(prior?.business_id!==ctx.businessId||prior.target_id!==id||!actions.includes(prior.action))fail('History not found',404);}const events=await tx.auditEvent.findMany({where:{business_id:ctx.businessId,target_id:id,action:{in:actions}},orderBy:[{created_at:'desc'},{id:'desc'}],take:51,...(hc?{cursor:{id:hc},skip:1}:{})});history=events.slice(0,50).map(e=>({id:e.id,action:e.action,createdAt:e.created_at,...JSON.parse(e.metadata)}));historyNext=events.length>50?events[49].id:null;}
  return {businessId:ctx.businessId,shops,products:products.slice(0,200),moreProducts:products.length>200,customers:customers.slice(0,200),moreCustomers:customers.length>200,orders:orders.slice(0,50),next:orders.length>50?orders[49].id:null,selected:order,quote,quoteError,history,historyNext};

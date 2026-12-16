@@ -31,7 +31,7 @@ def install_held(page,model):
   action=c['action'];o=next((o for o in model['held'] if o['id']==c['heldId']),None);at=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
   if action=='preview':return route.fulfill(json={'heldId':o['id'],'quote':quote(o,c['overrides'])})
   if action=='create':
-   o={'id':c['id'],'shop_id':c['shopId'],'reference':c['reference'],'revision':1,'status':'held','customer_id':c['customerId'],'customer_name':'Sync test customer' if c['customerId'] else '', 'invoice':None,'sale':None,'manifest':{'version':1,'lines':[{'productId':l['productId'],'qty':l['qty'],'name':'Batch milk','unit':'pc','skuCode':'MILK','unitPrice':5000,'pricing':pricing()} for l in c['lines']]}};model['held'].append(o)
+   o={'id':c['id'],'shop_id':c['shopId'],'reference':c['reference'],'revision':1,'status':'held','customer_id':c['customerId'],'customer_name':'Sync test customer' if c['customerId'] else '', 'invoice':None,'sale':None,'manifest':{'version':1,'lines':[{'productId':l['productId'],'qty':l['qty'],'name':'Batch milk','unit':'pc','skuCode':'MILK','unitPrice':5000,'pricing':pricing(),**({'prepNote':l['prepNote']} if l.get('prepNote') else {})} for l in c['lines']]}};model['held'].append(o)
   elif action=='edit':o['manifest']['lines']=[{**o['manifest']['lines'][0],**l} for l in c['lines']];o['revision']+=1
   elif action=='invoice':o['status']='invoiced';o['revision']+=1;o['invoice']={'id':'invoice:'+o['id'],'issuedAt':at,'businessName':'Held business','shopName':'Held branch','logo':model['rows']['shops'][0].get('document_logo',''),'note':model['rows']['shops'][0].get('document_note',''),'customerName':o['customer_name'],'customerPhone':'','lines':copy.deepcopy(o['manifest']['lines']),'total':sum(l['qty']*l['unitPrice'] for l in o['manifest']['lines'])}
   elif action=='cancel':o['status']='cancelled';o['revision']+=1;o['cancel_reason']=c['note']
@@ -110,6 +110,23 @@ def run():
     page.wait_for_function("window.__printedDocument?.includes('UGX 12,000')")
     assert 'Transactions & orders' not in page.evaluate('window.__printedDocument')
     page.get_by_role('button',name='Close receipt',exact=True).click()
+    if not live:
+     go(page,'/app/verticals')
+     page.get_by_role('button',name='Restaurants',exact=True).click()
+     expect(page.get_by_role('link',name='Open table orders',exact=True)).to_have_attribute('href','/app/table-orders')
+     go(page,'/app/table-orders')
+     expect(page.get_by_role('heading',name='Restaurant table orders',exact=True)).to_be_visible()
+     page.get_by_label('Current owner PIN',exact=True).fill(f['ownerPin'])
+     page.get_by_label('Table number',exact=True).fill('7')
+     page.get_by_label('Order product',exact=True).select_option(f['product'])
+     page.get_by_label('Order quantity',exact=True).fill('1')
+     page.get_by_label('Preparation note for the next item',exact=True).fill('No onions')
+     page.get_by_role('button',name='Add SKU',exact=True).click()
+     expect(page.get_by_text('Batch milk × 1 · No onions',exact=True)).to_be_visible()
+     page.get_by_role('button',name='Save table order',exact=True).click()
+     expect(page.get_by_role('heading',name='Table 7 · held',exact=True)).to_be_visible()
+     expect(page.get_by_text('Batch milk · 1 pc × UGX 5,000 · No onions',exact=True)).to_be_visible()
+     assert len(books(page)['sales'])==1 and product_qty(page,f['product'])==2
     go(page,'/sell');go(page,'/shift/close');go(page,'/more');go(page,'/sell');page.evaluate('async()=>{await navigator.serviceWorker.ready}');context.set_offline(True);page.get_by_role('button',name=re.compile('Batch milk')).first.click();page.get_by_role('button',name='Charge UGX 5,000',exact=True).click();page.get_by_role('button',name='Record cash sale',exact=True).click();expect(page.get_by_role('button',name='Charge UGX 5,000',exact=True)).to_have_count(0);assert product_qty(page,f['product'])==1;go(page,'/shift/close');page.locator('input').fill('22000');page.get_by_role('button',name='Close till',exact=True).click();expect(page.get_by_text('Till closed',exact=True)).to_be_visible();assert books(page)['shifts'][0]['expected_cash']==22000 and books(page)['shifts'][0]['variance']==0;go(page,'/more')
     with page.expect_download() as download:page.get_by_role('button',name='Download backup',exact=True).click()
     download.value.save_as(backup);snapshot=json.loads(backup.read_text());assert any(s.get('held_order_id')==saved[0]['heldId'] for s in snapshot['sales']);restored_context=browser.new_context();restored=restored_context.new_page();restore(restored,backup);assert product_qty(restored,f['product'])==1 and len(books(restored)['sales'])==2;assert {e['id'] for e in books(restored)['outbox'] if e['synced_at'] is None}=={e['id'] for e in snapshot['pending']}

@@ -34,3 +34,24 @@ it('orchestrates one linked sale, rolls everything back on final audit failure, 
 it('returns a retryable response for database operation timeout or closed connection',async()=>{const {platformErrorResponse}=await import('../src/lib/platform/http');for(const code of ['P1008','P1017'])expect(platformErrorResponse({code}).status).toBe(503);});
 
 it('does not use a foreign device as the owner PIN rate-limit scope',async()=>{const f=setup();await expect(mutateHeldOrder(f.db,f.ctx,'token','foreign-device',{id:'attempt',shopId:'shop',heldId:'hold',revision:1,action:'preview',actor:{id:'owner',pin:'0000'}})).rejects.toMatchObject({status:401});expect(vi.mocked(authenticateTillActor).mock.calls.at(-1)?.[1]).toEqual({businessId:'business',shopId:'shop'});expect(f.rows('heldOrder')).toHaveLength(0);});
+
+it("allows one open ticket per table and releases it after one linked sale", async () => {
+ const f = setup();
+ const details = {table:"7",lines:[{productId:"milk",qty:2,prepNote:"No onions"}]};
+ await f.post("create", "hold", details);
+ expect((await f.post("create", "hold", details)).replayed).toBe(true);
+ await expect(f.post("create", "duplicate", details)).rejects.toMatchObject({status:409});
+ expect(f.rows("sale")).toHaveLength(0);
+ expect(f.rows("stockMovement")).toHaveLength(1);
+ const review = await f.post("preview", "preview");
+ if (!("quote" in review) || !review.quote) throw new Error("Expected table quote");
+ expect(review.quote.lines[0].prepNote).toBe("No onions");
+ const payment = {shiftId:"shift",reviewHash:review.quote.reviewHash,confirmed:true,tenders:[{method:"cash",amount:10000}]};
+ await f.post("checkout", "settle", payment);
+ expect((await f.post("checkout", "settle", payment)).replayed).toBe(true);
+ expect(f.rows("sale")).toHaveLength(1);
+ expect(f.rows("tender")[0].amount).toBe(10000);
+ expect(f.rows("stockMovement").find(row => row.type === "sale").qty_delta).toBe(-2);
+ await f.post("create", "next", details);
+ expect(f.rows("heldOrder").filter(order => order.status === "held")).toHaveLength(1);
+});

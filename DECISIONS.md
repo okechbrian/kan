@@ -221,3 +221,7 @@ The owner approved a dedicated pharmacy dispensing mode that requires enough led
 ### D92 Step 40.07 bakeries
 
 Use the existing paired branch recipe and production workflow. Save a recipe version, pick a batch count, enter the actual usable yield and expiry, and give a reason for lost yield. Production accounting retains ingredient lot links and allocates exact UGX input costs under D85. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D93 Step 40.08 restaurants
+
+Use shared owner-only held orders for restaurant tables. A branch may have one open order per numbered table. An owner can add item preparation notes, edit or cancel the order, and settle through the existing held-order checkout. Saving a table order leaves stock, cash and deni untouched. Cancelled and settled orders release the table. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

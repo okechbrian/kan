@@ -20,6 +20,21 @@ it.skipIf(process.env.KAN_HELD_INTEGRATION!=="1")("real held/invoice lifecycle, 
  const now=()=>new Date().toISOString();const create=(id:string,qty=3,customerId:string|null=f.customer)=>({id,action:"create",reference:"HOLD-"+id,customerId,lines:[{productId:f.product,qty}]});
  try{
   if((await db.business.findUnique({where:{id:f.business}}))?.name!==`Step18 catalogue ${f.run}`)throw new Error("Fixture identity mismatch");expect(await stock()).toBe(5);expect(await db.heldOrder.count({where:{business_id:f.business}})).toBe(0);await db.device.create({data:{id:device,shop_id:f.shop,token,name:"Held acceptance"}});await db.device.create({data:{id:foreignDevice,shop_id:f.control.shop,token:foreignToken,name:"Foreign scope control"}});
+  const tableRequests = [randomUUID(), randomUUID()].map(id => ({
+   ...create(id, 1, null), table: "7", lines: [{productId:f.product,qty:1,prepNote:"No onions"}],
+  }));
+  const tableResults = await Promise.all(tableRequests.map(command => post(command)));
+  expect(tableResults.filter(response => response.status === 200)).toHaveLength(1);
+  const tableWinner = tableResults.findIndex(response => response.status === 200);
+  const tableOrder = tableRequests[tableWinner];
+  expect((await save(tableOrder)).replayed).toBe(true);
+  expect((await post(tableRequests[1-tableWinner])).status).toBe(409);
+  expect((await read(tableOrder.id)).selected.manifest.lines[0].prepNote).toBe("No onions");
+  expect(await stock()).toBe(5);
+  await save({id:randomUUID(),heldId:tableOrder.id,revision:1,action:"cancel",note:"Table cleared"});
+  const reopened = {...tableOrder,id:randomUUID()};
+  await save(reopened);
+  await save({id:randomUUID(),heldId:reopened.id,revision:1,action:"cancel",note:"Table cleared"});
   const id=randomUUID(),c=create(id);expect((await post({...c,shopId:f.control.shop})).status).toBe(404);expect((await post({...c,actor:{id:f.manager,pin:f.managerPin}})).status).toBe(403);expect((await post({...c,actor:{id:f.attendant,pin:f.attendantPin}})).status).toBe(403);expect((await post({...c,depositUgx:100})).status).toBe(400);expect((await post({...c,lines:[{productId:f.control.product,qty:1}]})).status).toBe(409);expect((await post({...c,actor:{id:f.owner,pin:"0000"}})).status).toBe(401);expect((await post({...c,actor:{id:f.owner,pin:"0000"}},{Authorization:"Bearer "+foreignToken})).status).toBe(401);expect(await db.auditEvent.count({where:{business_id:f.business,action:"till.pin_denied",target_id:f.shop}})).toBe(1);expect(await db.auditEvent.count({where:{business_id:f.business,action:"till.pin_denied",target_id:foreignDevice}})).toBe(0);
   await Promise.all([save(c),save(c)]);expect((await save(c)).replayed).toBe(true);expect((await post({...c,lines:[{productId:f.product,qty:4}]})).status).toBe(409);expect(await stock()).toBe(5);expect(await debt()).toBe(0);expect(await db.sale.count({where:{shop_id:f.shop}})).toBe(0);
   const edit={id:randomUUID(),heldId:id,revision:1,action:"edit",customerId:f.customer,lines:[{productId:f.product,qty:3}],note:"Owner confirmed quantity"};await save(edit);expect((await post({...edit,id:randomUUID(),revision:1})).status).toBe(409);const invoice={id:randomUUID(),heldId:id,revision:2,action:"invoice"};await save(invoice);await save(invoice);const issued=await read(id);expect(issued.selected.invoice.total).toBe(15000);expect(issued.selected.status).toBe("invoiced");expect((await post({...edit,id:randomUUID(),revision:3})).status).toBe(409);expect(await stock()).toBe(5);expect(await debt()).toBe(0);
