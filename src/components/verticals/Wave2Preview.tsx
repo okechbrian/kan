@@ -1,28 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import {
-  slotsForDay,
-  nextLaundryState,
-  type Booking,
-} from "../../lib/verticals/wave2";
+import { nextLaundryState } from "../../lib/verticals/wave2";
 import { StatusBadge } from "../site/StatusBadge";
 
-const BOOKINGS: Booking[] = [
-  {
-    id: "bk1",
-    service: "Haircut",
-    staff: "Asha",
-    start: "2026-11-25T10:00:00Z",
-    durationMinutes: 60,
-  },
-];
-
 export function Wave2Preview() {
-  const slots = slotsForDay(BOOKINGS, "2026-11-25", 30, "Asha").filter(
-    (slot) => slot.free
-  ).length;
-
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center gap-3">
@@ -30,7 +12,7 @@ export function Wave2Preview() {
         <StatusBadge state="soon" />
       </header>
       <p className="text-sm text-ink/60">
-        Open pharmacy dispensing or bakery production. Salon and laundry previews are below.
+        Open pharmacy dispensing, bakery production, or spa and salon bookings.
       </p>
 
       <section className="card">
@@ -44,10 +26,8 @@ export function Wave2Preview() {
       </section>
 
       <section className="card">
-        <h2 className="text-base font-bold">Salon · booking slots</h2>
-        <p className="mt-3 text-sm text-ink/60">
-          {slots} free 30-minute slots on 25 Nov 2026 (demo booking for Asha at 10:00).
-        </p>
+        <h2 className="text-base font-bold">Spas and salons · appointments</h2>
+        <Link href="/app/bookings" className="btn-secondary mt-3">Open spa and salon bookings</Link>
       </section>
 
       <section className="card">

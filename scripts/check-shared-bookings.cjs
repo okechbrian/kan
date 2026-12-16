@@ -54,6 +54,10 @@ async function main() {
     await ok(command("cancel", { bookingId: winner.bookingId, revision: 2 }));
     const settled = create("10:00");
     await ok(settled, secondToken);
+    await ok(command("service", { serviceId, name: "Fixture haircut", duration: 45, price: 12000, active: true }));
+    const agreement = await db.booking.findUniqueOrThrow({ where: { id: settled.bookingId } });
+    assert.equal(agreement.duration_min, 30);
+    assert.equal(agreement.price_ugx, 10000);
     const mutate = (action, revision, fields) => command(action, { bookingId: settled.bookingId, revision, ...fields });
     assert.equal((await send(mutate("complete", 1))).status, 409);
     const deposit = mutate("payment", 1, { amount: 4000, reference: "deposit-1", confirmed: true });
@@ -105,6 +109,7 @@ async function main() {
     assert.ok(linked.completed_at);
     assert.equal(linked.payments.reduce((total, row) => total + row.amount_ugx, 0), 9000);
     assert.equal(await db.sale.count({ where: { shop_id: f.shop } }), 0);
+    assert.equal(await db.cashMovement.count({ where: { shop_id: f.shop } }), 0);
     console.info("Shared calendar, payment races and replay, refund caps, completion, reminders and linked customer history passed.");
   } finally {
     try {

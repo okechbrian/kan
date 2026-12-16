@@ -37,8 +37,8 @@ with sync_playwright() as p:
         context.route("**/api/pair/create", lambda route: route.fulfill(status=503, json={"error": "isolated browser fixture"}))
         page.goto(args.base.rstrip("/") + "/setup", wait_until="networkidle")
         page.get_by_role("button", name="Create new shop", exact=True).click()
-        page.get_by_placeholder("Your name", exact=True).fill("Bakery owner")
-        page.get_by_placeholder("Shop name (e.g. Entebbe Main)").fill("Bakery render fixture")
+        page.get_by_placeholder("Your name", exact=True).fill("Fixture owner")
+        page.get_by_placeholder("Shop name (e.g. Entebbe Main)").fill("Vertical profile fixture")
         page.get_by_placeholder("Owner PIN (4-6 digits)").fill("5678")
         page.get_by_role("button", name="Create shop", exact=True).click()
         page.get_by_role("button", name="Continue to till", exact=True).click()
@@ -53,6 +53,11 @@ with sync_playwright() as p:
             page.get_by_role("link", name="Open bakery production", exact=True).click()
             expect(page.get_by_role("heading", name="Production & recipes", exact=True)).to_be_visible()
             print(f"Bakery production entry passed at {width}px", flush=True)
+            page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
+            page.get_by_role("button", name="Spas and salons", exact=True).click()
+            page.get_by_role("link", name="Open spa and salon bookings", exact=True).click()
+            expect(page.get_by_role("heading", name="Bookings & appointments", exact=True)).to_be_visible()
+            print(f"Spa and salon bookings entry passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

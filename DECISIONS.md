@@ -225,3 +225,7 @@ Use the existing paired branch recipe and production workflow. Save a recipe ver
 ### D93 Step 40.08 restaurants
 
 Use shared owner-only held orders for restaurant tables. A branch may have one open order per numbered table. An owner can add item preparation notes, edit or cancel the order, and settle through the existing held-order checkout. Saving a table order leaves stock, cash and deni untouched. Cancelled and settled orders release the table. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D94 Step 40.09 spas and salons
+
+Use D82 and D83 for the spa and salon pack. The paired owner manages the service catalogue, staff hours and appointments in Uganda time. Existing appointments keep their agreed duration and price. Record externally confirmed payments and refunds in the booking ledger and view reminders in the calendar. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
