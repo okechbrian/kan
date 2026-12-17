@@ -517,6 +517,7 @@ model Sale {
   sale_lines  SaleLine[]
   tenders     Tender[]
   store_order StoreOrder?
+  serials     SaleSerial[]
 
   @@index([shop_id])
   @@index([shift_id])
@@ -936,4 +937,21 @@ model LaundryTicket {
   @@unique([shop_id, number])
   @@index([shop_id, status, number])
   @@index([shop_id, kind, status, number])
+}
+
+model SaleSerial {
+  id              String @id
+  business_id     String
+  shop_id         String
+  sale_id         String
+  product_id      String
+  product_name    String
+  serial          String
+  warranty_months Int
+  warranty_until  DateTime? @db.Date
+  created_at      DateTime @default(now())
+  sale            Sale @relation(fields: [sale_id], references: [id], onDelete: Cascade)
+
+  @@unique([business_id, serial])
+  @@index([sale_id, product_id])
 }

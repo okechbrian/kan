@@ -245,3 +245,7 @@ The paired owner records a made-to-order job with a customer, description, piece
 ### D98 Step 40.13 agro-based products
 
 Use existing whole catalogue units, supplier purchasing and dated produce lots. Track actual receipt quantities, expiry and integer UGX lot costs using the existing batch ledger. Offline checkout follows D62, including earliest eligible expiry first and explicit shortages. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D99 Step 40.14 electrical and electronics
+
+The paired owner registers each serial against a synced completed sale and chooses a warranty term from zero to 120 whole months. Zero records the serial without a warranty term. Terms start on the Uganda sale day and end on the same calendar day or the last day of a shorter month. A serial is unique across the business. Registration is limited to sold units after returns. A void stays visible in history and a return requires review because the return ledger records quantities. Offline checkout does not require serial entry. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

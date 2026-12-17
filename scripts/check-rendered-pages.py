@@ -8,7 +8,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("base", nargs="?", default="http://localhost:3100")
 args = parser.parse_args()
 routes = ["/", "/manage-sales", "/manage-inventory", "/payment", "/onlineshop", "/business-analytics", "/features", "/supported", "/pricing", "/devices", "/download", "/help", "/privacy", "/privacy-policy", "/terms", "/general-terms", "/merchant-terms", "/account-deletion", "/app/dashboard", "/app/workspace", "/app/products", "/app/products/bulk-csv", "/app/products/pricing", "/app/products/copy-branch", "/app/orders", "/app/reserved-orders", "/app/customers", "/app/expenses", "/app/purchases", "/app/purchases/orders", "/app/warehouse", "/app/bookings", "/app/production", "/app/notifications", "/app/reports", "/app/shops", "/app/staff", "/app/billing", "/app/settings", "/app/sign-in", "/app/signup", "/app/forgot-password", "/app/reset-password", "/app/business/branch", "/app/business/create", "/app/business/pair", "/stock/batches", "/stock/transfer", "/more/payments", "/app/store", "/shop/demo-duuka", "/discover", "/app/channels", "/app/alerts", "/offline", "/more/install", "/more/hardware", "/app/verticals", "/app/verticals/wave2", "/app/verticals/wave3", "/app/ai", "/app/assistant", "/app/banking", "/app/wallet", "/app/payments", "/support"]
-routes.extend(["/settings/users", "/app/table-orders", "/app/laundry", "/app/fashion"])
+routes.extend(["/settings/users", "/app/table-orders", "/app/laundry", "/app/fashion", "/app/serials"])
 widths = [360, 375, 412, 1440]
 failures = []
 with sync_playwright() as p:
@@ -83,6 +83,29 @@ with sync_playwright() as p:
             route.fulfill(json={"id": job["id"], "replayed": False})
 
         context.route("**/api/platform/fashion*", fashion_fixture)
+        serial_rows = []
+        def serial_fixture(route):
+            if route.request.method == "POST":
+                command = route.request.post_data_json
+                assert command["actor"]["pin"] == "5678" and command["productId"] == "device"
+                serial_rows.append({"id": command["requestId"], "sale_id": command["saleId"], "serial": command["serial"],
+                                    "product_name": "Test radio", "warranty_months": command["warrantyMonths"],
+                                    "warranty_until": "2090-12-01", "status": "Within recorded term"})
+                route.fulfill(json={"id": command["requestId"], "replayed": False})
+                return
+            query = parse_qs(urlparse(route.request.url).query)
+            if "serial" in query:
+                route.fulfill(json={"record": next(row for row in serial_rows if row["serial"] == query["serial"][0])})
+            elif "sale" in query:
+                sale_id = query["sale"][0]
+                records = [row for row in serial_rows if row["sale_id"] == sale_id]
+                route.fulfill(json={"sale": {"id": sale_id, "date": "2090-06-01T09:00:00Z", "total": 2500,
+                    "status": "completed", "items": [{"id": "device", "name": "Test radio", "sold": 1,
+                        "returned": 0, "available": 1 - len(records), "serials": records}]}})
+            else:
+                route.fulfill(json={"recent": []})
+
+        context.route("**/api/platform/serials*", serial_fixture)
         page.evaluate("localStorage.setItem('duuka_device_token', 'render-fixture')")
         for number, width in enumerate([360, 1440], start=1):
             page.set_viewport_size({"width": width, "height": 800})
@@ -136,6 +159,26 @@ with sync_playwright() as p:
             expect(page.get_by_text("Due 2090-06-12", exact=True).first).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             print(f"Fashion job entry passed at {width}px", flush=True)
+            page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
+            page.get_by_role("button", name="Electrical & electronics", exact=True).click()
+            page.get_by_role("link", name="Open serials and warranties", exact=True).click()
+            expect(page.get_by_role("heading", name="Serials & warranties", exact=True)).to_be_visible()
+            expect(page.get_by_label("Receipt sale ID", exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.get_by_label("Receipt sale ID", exact=True).fill(f"fixture-sale-{number}")
+            page.get_by_role("button", name="Find sale", exact=True).click()
+            page.get_by_label("Sold item", exact=True).select_option("device")
+            code = f"RADIO00{number}"
+            page.get_by_label("Serial number", exact=True).fill(code)
+            page.get_by_label("Warranty months (0 for none)", exact=True).fill("6")
+            page.get_by_label("Current owner PIN", exact=True).fill("5678")
+            page.get_by_role("button", name="Register serial", exact=True).click()
+            expect(page.get_by_text("Serial registered.", exact=True)).to_be_visible()
+            expect(page.get_by_text(f"Test radio · {code}", exact=True)).to_be_visible()
+            page.get_by_label("Serial to find", exact=True).fill(code)
+            page.get_by_role("button", name="Find serial", exact=True).click()
+            expect(page.get_by_text("Within recorded term · Ends 2090-12-01", exact=True)).to_have_count(2)
+            print(f"Electrical registration and lookup passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
