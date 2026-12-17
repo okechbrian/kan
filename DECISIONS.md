@@ -249,3 +249,7 @@ Use existing whole catalogue units, supplier purchasing and dated produce lots. 
 ### D99 Step 40.14 electrical and electronics
 
 The paired owner registers each serial against a synced completed sale and chooses a warranty term from zero to 120 whole months. Zero records the serial without a warranty term. Terms start on the Uganda sale day and end on the same calendar day or the last day of a shorter month. A serial is unique across the business. Registration is limited to sold units after returns. A void stays visible in history and a return requires review because the return ledger records quantities. Offline checkout does not require serial entry. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D100 Step 40.15 furniture shops
+
+Publish furniture through the branch storefront. The owner follows D73 for reservations, whole-shipment dispatch and returns, private tracking, and recording exact cash received into the synced open till after handover. Ordinary checkout stays offline. Furniture deposits, SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

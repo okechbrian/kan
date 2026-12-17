@@ -536,3 +536,7 @@ Run `scripts/check-batches.py --agro` at phone and desktop widths. The browser f
 Choose Electrical & electronics under Business type and open Serials & warranties. After the till syncs a sale, select it or enter its receipt sale ID. Choose a sold item, enter its serial and warranty months, and confirm with the owner PIN. Search by serial from the same branch. Review any returned sale item before relying on its recorded term.
 
 Apply `KAN_SERIAL_SCHEMA=1 node scripts/apply-serial-schema.cjs` on a new database. Run `scripts/check-serials.cjs` against localhost and an isolated Step 25 test manifest.
+
+## Step 40.15 furniture shops
+
+Choose Furniture shops under Business type. Publish furniture through the paired branch catalogue and share its buyer link. Open Furniture deliveries to confirm and reserve the requested goods, prepare and dispatch the whole shipment, and share its private tracking link. When all goods are handed over and exact cash is in the synced open till, record delivery to post the ordinary linked sale. Dispatched orders can be cancelled after all goods return. Deposits are deferred.

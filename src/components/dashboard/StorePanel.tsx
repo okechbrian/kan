@@ -114,6 +114,9 @@ export function StorePanel() {
       <button type="button" className="btn-secondary min-h-[44px]" disabled={busy} onClick={() => void load(search, true)}>
         Reload published settings
       </button>
+      <div id="store-orders" className="scroll-mt-6 empty:hidden">
+        {data && <StoreOrderInbox key={shopId} shopId={shopId} />}
+      </div>
       {data && (
         <>
           <section className="card space-y-3 p-4">
@@ -255,7 +258,6 @@ export function StorePanel() {
         </>
       )}
       {data && <MerchantDirectoryPanel key={"directory:" + shopId} shopId={shopId} storefrontOnline={!!buyerPath} />}
-      {data && <StoreOrderInbox key={shopId} shopId={shopId} />}
       {data && <MarketplacePanel key={"marketplace:" + shopId} shopId={shopId} />}
       {data && <StoreReviewsPanel key={"reviews:" + shopId} shopId={shopId} />}
     </div>

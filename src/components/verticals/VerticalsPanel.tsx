@@ -81,6 +81,15 @@ export function VerticalsPanel() {
           </div>
         )}
         {selected === "electrical" && <Link href="/app/serials" className="btn-secondary mt-4">Open serials and warranties</Link>}
+        {selected === "furniture" && (
+          <div className="mt-4 space-y-2">
+            <p className="text-sm text-ink/70">Publish furniture for buyers to order. Confirm requests to reserve stock, then record handover and cash received in your open till.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/app/store" className="btn-secondary">Publish furniture catalogue</Link>
+              <Link href="/app/store#store-orders" className="btn-secondary">Open furniture deliveries</Link>
+            </div>
+          </div>
+        )}
         {selected === "bakeries" && (
           <div className="mt-4 space-y-2">
             <p className="text-sm text-ink/70">Create a recipe for your finished product. In the paired branch, post the bake with actual yield, expiry and any waste.</p>

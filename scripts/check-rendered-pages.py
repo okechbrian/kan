@@ -107,6 +107,49 @@ with sync_playwright() as p:
 
         context.route("**/api/platform/serials*", serial_fixture)
         page.evaluate("localStorage.setItem('duuka_device_token', 'render-fixture')")
+        furniture_orders = {}
+        def furniture_inbox(route):
+            if route.request.method == "GET":
+                route.fulfill(json={"orders": list(furniture_orders.values()), "next": None})
+                return
+            command = route.request.post_data_json
+            order = furniture_orders[command["orderId"]]
+            assert command["revision"] == order["revision"] and command["actor"]["pin"] == "5678"
+            expected = {"pending": "confirmed", "confirmed": "preparing",
+                        "preparing": "in_transit", "in_transit": "delivered"}
+            assert command["to"] == expected[order["status"]]
+            order["status"] = command["to"]
+            order["revision"] += 1
+            if order["status"] == "confirmed":
+                order["reservations"] = [{"id": "chair-stock", "product_id": "chair", "quantity": 2, "batchCode": ""}]
+            if order["status"] == "in_transit":
+                assert command["tracking"] == "VAN-23"
+                order["tracking_number"] = command["tracking"]
+            if order["status"] == "delivered":
+                assert command["cash"] == 205000 and command["handedOver"] and command["shiftId"] == "furniture-shift"
+                order["sale"] = {"id": "furniture-till-sale", "status": "completed"}
+            route.fulfill(json={"status": order["status"]})
+
+        context.route("**/api/platform/storefront?*", lambda route: route.fulfill(
+            json={"shopName": "Furniture fixture", "publication": None, "products": [], "moreProducts": False}))
+        context.route("**/api/platform/store-orders?*", furniture_inbox)
+        context.route("**/api/platform/store-orders", furniture_inbox)
+        context.route("**/api/sync*", lambda route: route.fulfill(status=503, json={"error": "browser fixture"}))
+        page.evaluate("""() => new Promise((resolve, reject) => {
+            const open = indexedDB.open('duuka');
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const connection = open.result;
+                const transaction = connection.transaction(['shifts', 'outbox'], 'readwrite');
+                transaction.objectStore('outbox').clear();
+                transaction.objectStore('shifts').put({
+                    id: 'furniture-shift', status: 'open', opening_float: 10000,
+                    user_id: localStorage.getItem('duuka_user_id'), shop_id: localStorage.getItem('duuka_shop_id')
+                });
+                transaction.oncomplete = () => { connection.close(); resolve(); };
+                transaction.onerror = () => { connection.close(); reject(transaction.error); };
+            };
+        })""")
         for number, width in enumerate([360, 1440], start=1):
             page.set_viewport_size({"width": width, "height": 800})
             page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
@@ -179,6 +222,39 @@ with sync_playwright() as p:
             page.get_by_role("button", name="Find serial", exact=True).click()
             expect(page.get_by_text("Within recorded term · Ends 2090-12-01", exact=True)).to_have_count(2)
             print(f"Electrical registration and lookup passed at {width}px", flush=True)
+            order_id = f"furniture-order-{number}"
+            furniture_orders.clear()
+            furniture_orders[order_id] = {
+                "id": order_id, "created_at": "2026-12-17T09:00:00Z", "customer_phone": "0700000000",
+                "delivery_band": "Entebbe", "subtotal": 200000, "delivery_fee": 5000, "total": 205000,
+                "status": "pending", "revision": 0, "tracking_number": "", "trackingPath": f"/shop/track/{order_id}/private",
+                "checkout_source": None, "sale": None, "reservations": [],
+                "items": [{"id": "chairs", "product_id": "chair", "name": "Dining chair", "quantity": 2, "line_total": 200000}],
+            }
+            page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
+            page.get_by_role("button", name="Furniture shops", exact=True).click()
+            page.get_by_role("link", name="Open furniture deliveries", exact=True).click()
+            page.wait_for_url("**/app/store#store-orders")
+            inbox = page.get_by_role("region", name="Online order inbox")
+            expect(inbox.get_by_role("heading", name="Online order inbox", exact=True)).to_be_visible()
+            order = inbox.locator("details").filter(has_text=order_id)
+            order.locator("summary").click()
+            expect(order.get_by_text("Total UGX 205,000", exact=True)).to_be_visible()
+            for action, label in [("Confirm and reserve stock", "Confirmed"), ("Mark preparing", "Preparing"),
+                                  ("Dispatch shipment", "Out for delivery"), ("Record delivery and cash", "Delivered")]:
+                order.get_by_role("button", name=action, exact=True).click()
+                if action == "Dispatch shipment":
+                    order.get_by_label("Tracking reference", exact=True).fill("VAN-23")
+                if action == "Record delivery and cash":
+                    expect(order.get_by_role("link", name="Open buyer tracking link")).to_have_attribute("href", f"/shop/track/{order_id}/private")
+                    order.get_by_label("All goods handed over to the buyer").check()
+                    order.get_by_label("Cash received into the till (UGX)", exact=True).fill("205000")
+                order.get_by_label("Fulfilment owner PIN", exact=True).fill("5678")
+                order.get_by_role("button", name=f"Save {label.lower()}", exact=True).click()
+                expect(order.locator("summary")).to_contain_text(label)
+            expect(order.get_by_text("Till sale furniture-till-sale · completed", exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            print(f"Furniture stock reservation, dispatch and cash delivery passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
