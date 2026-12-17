@@ -70,6 +70,16 @@ export function VerticalsPanel() {
         {selected === "laundries" && <Link href="/app/laundry" className="btn-secondary mt-4">Open laundry tickets</Link>}
         {selected === "superstores" && <Link href="/sell" className="btn-secondary mt-4">Open superstore till</Link>}
         {selected === "fashion" && <Link href="/app/fashion" className="btn-secondary mt-4">Open fashion jobs</Link>}
+        {selected === "agro" && (
+          <div className="mt-4 space-y-2">
+            <p className="text-sm text-ink/70">Set a unit for each produce SKU and record dates when receiving lots.</p>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/app/products" className="btn-secondary">Open produce catalogue</Link>
+              <Link href="/app/purchases/orders" className="btn-secondary">Open purchasing</Link>
+              <Link href="/stock/batches" className="btn-secondary">Open produce batches</Link>
+            </div>
+          </div>
+        )}
         {selected === "bakeries" && (
           <div className="mt-4 space-y-2">
             <p className="text-sm text-ink/70">Create a recipe for your finished product. In the paired branch, post the bake with actual yield, expiry and any waste.</p>

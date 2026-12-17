@@ -20,12 +20,12 @@ describe("Kan R9 — vertical profiles", () => {
     expect(verticalsByWave(1)).toHaveLength(5);
     expect(verticalsByWave(2)).toHaveLength(5);
     expect(verticalsByWave(3)).toHaveLength(6);
-    expect(VERTICALS.filter((profile) => profile.state === "available")).toHaveLength(12);
+    expect(VERTICALS.filter((profile) => profile.state === "available")).toHaveLength(13);
   });
 
-  it("marks waves 1 and 2 and superstores and fashion as available", () => {
+  it("marks waves 1 and 2 and superstores, fashion and agro as available", () => {
     for (const profile of VERTICALS) {
-      expect(profile.state === "available").toBe(profile.wave === 1 || ["pharmacy", "bakeries", "restaurants", "spas_salons", "laundries", "superstores", "fashion"].includes(profile.id));
+      expect(profile.state === "available").toBe(profile.wave === 1 || ["pharmacy", "bakeries", "restaurants", "spas_salons", "laundries", "superstores", "fashion", "agro"].includes(profile.id));
     }
   });
 
@@ -51,6 +51,8 @@ describe("Kan R9 — vertical workflows", () => {
     expect(shopCanUse("superstores", "fast_movers")).toBe(true);
     expect(shopCanUse("superstores", "serials")).toBe(false);
     expect(validateVerticalSelection("fashion").ok).toBe(true);
+    expect(validateVerticalSelection("agro").ok).toBe(true);
+    expect(shopCanUse("agro", "batches")).toBe(true);
     expect(validateVerticalSelection("electrical")).toMatchObject({
       ok: false,
       error: "vertical_planned",

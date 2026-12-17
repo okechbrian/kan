@@ -241,3 +241,7 @@ Use the D58 barcode and SKU lookup at the shared till. Scan or type a code and p
 ### D97 Step 40.12 fashion shops
 
 The paired owner records a made-to-order job with a customer, description, piece count, due date and measurements with units. Measurements belong to the job. The job moves through received, in progress, ready and collected. Collection confirms handover of all pieces. Job updates post no stock, till sale or payment. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D98 Step 40.13 agro-based products
+
+Use existing whole catalogue units, supplier purchasing and dated produce lots. Track actual receipt quantities, expiry and integer UGX lot costs using the existing batch ledger. Offline checkout follows D62, including earliest eligible expiry first and explicit shortages. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

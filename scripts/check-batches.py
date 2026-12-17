@@ -2,8 +2,11 @@
 import argparse,base64,json,os,re,struct,tempfile,time,traceback,uuid,zlib
 from pathlib import Path
 from playwright.sync_api import sync_playwright,expect
-parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--base',default='http://localhost:3100');parser.add_argument('--fixture',help='Private Step 12 manifest for isolated real HTTP');parser.add_argument('--pharmacy',action='store_true',help='Check the pharmacy dispensing workflow offline');args=parser.parse_args();base=args.base.rstrip('/');live=bool(args.fixture)
-if args.pharmacy and live:parser.error('--pharmacy requires an isolated local till')
+parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--base',default='http://localhost:3100');parser.add_argument('--fixture',help='Private Step 12 manifest for isolated real HTTP');parser.add_argument('--pharmacy',action='store_true',help='Check the pharmacy dispensing workflow offline');parser.add_argument('--agro',action='store_true',help='Check whole-unit produce lots and offline checkout');args=parser.parse_args();base=args.base.rstrip('/');live=bool(args.fixture)
+if (args.pharmacy and args.agro) or (live and (args.pharmacy or args.agro)):
+ parser.error('Choose one vertical fixture on an isolated local till')
+product_name='Batch tomatoes' if args.agro else 'Batch milk'
+product_unit='kg' if args.agro else 'pc'
 if live and os.environ.get('KAN_BATCH_FIXTURE')!='1':raise SystemExit('Explicit batch fixture opt-in required')
 f=json.loads(Path(args.fixture).read_text()) if live else {'run':str(uuid.uuid4()),'ownerPin':'5678','managerPin':'678901','attendantPin':'789012'}
 def go(page,path):page.goto(base+path,wait_until='networkidle',timeout=60000)
@@ -41,6 +44,7 @@ now=datetime.datetime.now(datetime.timezone.utc);today=(now+datetime.timedelta(h
 def date(days):return (today+datetime.timedelta(days=days)).isoformat()
 def reconcile(page):
  data=books(page);product=next(p for p in data['products'] if p['id']==f['product']);assert product['stock_qty']==2
+ if args.agro:assert product['unit']==product_unit
  lots={b['batch_code']:b for b in data['batches'] if b['product_id']==f['product']};assert {key:row['quantity'] for key,row in lots.items()}=={'LATE':1,'EARLY':0,'EXPIRED':0,'UNDATED':1}
  sales=[sale for sale in data['sales'] if sale['shop_id']==f['shop']];assert len(sales)==2 and sum(s['status']=='voided' for s in sales)==1
  cash=next(sale for sale in sales if sale['total']==15000);credit=next(sale for sale in sales if sale['total']==20000);assert cash['status']=='completed' and credit['status']=='voided'
@@ -51,7 +55,7 @@ def reconcile(page):
  return data
 
 def receive(page,code,quantity,cost,expiry):
- go(page,'/stock/receive');page.get_by_role('button',name=re.compile('^Batch milk')).click();page.get_by_label('Qty in',exact=True).fill(str(quantity));page.get_by_label('Unit cost (UGX)',exact=True).fill(str(cost));check=page.get_by_label('Track batches and expiry',exact=True)
+ go(page,'/stock/receive');page.get_by_role('button',name=re.compile('^'+re.escape(product_name))).click();page.get_by_label('Qty in',exact=True).fill(str(quantity));page.get_by_label('Unit cost (UGX)',exact=True).fill(str(cost));check=page.get_by_label('Track batches and expiry',exact=True)
  if not check.is_checked():check.check()
  page.get_by_label('Batch code (optional)',exact=True).fill(code);page.get_by_label('Production date (optional)',exact=True).fill(date(-30))
  if expiry:page.get_by_label('Expiry date (optional)',exact=True).fill(expiry)
@@ -59,8 +63,8 @@ def receive(page,code,quantity,cost,expiry):
  assert any(b['batch_code']==code for b in books(page)['batches'])
 
 def sell(page,qty,credit=False):
- go(page,'/sell');page.get_by_role('button',name=re.compile('^Batch milk')).first.click()
- for _ in range(qty-1):page.get_by_role('button',name='Increase Batch milk',exact=True).click()
+ go(page,'/sell');page.get_by_role('button',name=re.compile('^'+re.escape(product_name))).first.click()
+ for _ in range(qty-1):page.get_by_role('button',name='Increase '+product_name,exact=True).click()
  page.get_by_role('button',name=f'Charge UGX {qty*5000:,}',exact=True).click()
  if credit:
   page.get_by_role('button',name='Credit',exact=True).click();page.get_by_role('button',name='Pick customer for credit',exact=True).click();page.get_by_role('button',name=re.compile('Sync test customer')).click();page.get_by_role('button',name='Put on deni',exact=True).click()
@@ -72,8 +76,8 @@ def pharmacy(page):
  page.get_by_role('button',name='Open pharmacy dispensing',exact=True).click()
  page.reload(wait_until='networkidle')
  expect(page.get_by_role('heading',name='Pharmacy dispensing',exact=True)).to_be_visible()
- page.get_by_role('button',name=re.compile('^Batch milk')).first.click()
- for _ in range(4):page.get_by_role('button',name='Increase Batch milk',exact=True).click()
+ page.get_by_role('button',name=re.compile('^'+re.escape(product_name))).first.click()
+ for _ in range(4):page.get_by_role('button',name='Increase '+product_name,exact=True).click()
  before=books(page)
  page.get_by_role('button',name='Charge UGX 25,000',exact=True).click()
  expect(page.get_by_role('alert').filter(has_text='only 4 of 5')).to_be_visible()
@@ -81,7 +85,7 @@ def pharmacy(page):
  after=books(page)
  for table in ['sales','tenders','stock_movements','outbox']:assert before[table]==after[table],table
 
- for _ in range(2):page.get_by_role('button',name='Decrease Batch milk',exact=True).click()
+ for _ in range(2):page.get_by_role('button',name='Decrease '+product_name,exact=True).click()
  page.get_by_role('button',name='Charge UGX 15,000',exact=True).click()
  picks=page.get_by_role('region',name='Batches to issue').get_by_role('listitem')
  expect(picks).to_have_count(2)
@@ -134,8 +138,12 @@ def run():
     source.route('**/api/sync*',lambda route:route.fulfill(status=503,content_type='application/json',body='{"error":"isolated offline batch work"}'))
     unlock(page);page.get_by_placeholder('0',exact=True).fill('50000');page.get_by_role('button',name='Open till',exact=True).click();page.wait_for_url('**/sell')
     if not live:
-     go(page,'/app/products');page.get_by_label('Product name',exact=True).fill('Batch milk');page.get_by_label('Buy (UGX)',exact=True).fill('3000');page.get_by_label('Sell (UGX)',exact=True).fill('5000');page.get_by_label('SKU / QR code (optional)',exact=True).fill('BATCH-MILK');page.get_by_role('button',name='Save product',exact=True).click();wait_product(page,'Batch milk','stock_qty',0);f['product']=next(p['id'] for p in books(page)['products'] if p['name']=='Batch milk');f['customer']=str(uuid.uuid4())
+     go(page,'/app/products');page.get_by_label('Product name',exact=True).fill(product_name);page.get_by_label('Unit',exact=True).select_option(product_unit);page.get_by_label('Buy (UGX)',exact=True).fill('3000');page.get_by_label('Sell (UGX)',exact=True).fill('5000');page.get_by_label('SKU / QR code (optional)',exact=True).fill('BATCH-TOMATOES' if args.agro else 'BATCH-MILK');page.get_by_role('button',name='Save product',exact=True).click();wait_product(page,product_name,'stock_qty',0);f['product']=next(p['id'] for p in books(page)['products'] if p['name']==product_name);f['customer']=str(uuid.uuid4())
      page.evaluate("""async a=>{const d=await new Promise(resolve=>{const r=indexedDB.open('duuka');r.onsuccess=()=>resolve(r.result)});await new Promise(resolve=>{const t=d.transaction('customers','readwrite');t.objectStore('customers').add({id:a.customer,shop_id:a.shop,name:'Sync test customer',phone:'',notes:'',balance:0,server_updated_at:new Date().toISOString()});t.oncomplete=resolve});d.close()}""",{'customer':f['customer'],'shop':f['shop']})
+    if args.agro:
+     go(page,'/app/verticals');page.get_by_role('button',name='Agro-based products',exact=True).click()
+     for label, path in [('Open produce catalogue','/app/products'),('Open purchasing','/app/purchases/orders'),('Open produce batches','/stock/batches')]:
+      expect(page.get_by_role('link',name=label,exact=True)).to_have_attribute('href',path)
     if args.pharmacy:
      go(page,'/app/verticals');page.get_by_role('button',name='Pharmacy',exact=True).click()
      expect(page.get_by_role('link',name='Open pharmacy dispensing',exact=True)).to_have_attribute('href','/sell#dispensing')
@@ -147,7 +155,11 @@ def run():
     receive(page,'LATE',2,3000,date(10));receive(page,'EARLY',2,2000,date(1));receive(page,'EXPIRED',3,1000,date(-1));receive(page,'UNDATED',1,2500,None);assert next(p for p in books(page)['products'] if p['id']==f['product'])['stock_qty']==8
     if args.pharmacy:
      pharmacy(page);assert not errors,errors;source.close();print(json.dumps({'pharmacy':'passed','width':width,'cashUGX':85000,'varianceUGX':0}),flush=True);continue
-    sell(page,3);sell(page,4,True);data=books(page);assert next(p for p in data['products'] if p['id']==f['product'])['stock_qty']==1;credit=next(s['id'] for s in data['sales'] if s['total']==20000)
+    sell(page,3)
+    if args.agro:
+     expect(page.get_by_text(re.compile(r'Batch tomatoes: 2 kg .* EARLY'))).to_be_visible()
+     expect(page.get_by_text(re.compile(r'Batch tomatoes: 1 kg .* LATE'))).to_be_visible()
+    sell(page,4,True);data=books(page);assert next(p for p in data['products'] if p['id']==f['product'])['stock_qty']==1;credit=next(s['id'] for s in data['sales'] if s['total']==20000)
     go(page,'/more/sales');ordered=sorted(books(page)['sales'],key=lambda row:row['created_at'],reverse=True);index=next(i for i,row in enumerate(ordered) if row['id']==credit);card=page.locator('div.space-y-2.p-4 > div.rounded-xl').nth(index);card.get_by_role('button',name='Void',exact=True).click();page.get_by_placeholder('Reason required').fill('Original batch credit reversal');page.get_by_role('button',name='Void sale',exact=True).click();expect(page.get_by_text('Sale voided',exact=True)).to_be_visible()
     go(page,'/stock/batches');page.get_by_role('button',name='Count EXPIRED',exact=True).click();page.get_by_label('Counted quantity',exact=True).fill('0');page.get_by_label('Reason',exact=True).fill('Expired units removed after physical count');page.get_by_role('button',name='Record batch count',exact=True).click();expect(page.get_by_text('Batch count recorded. Stock ledger updated.',exact=True)).to_be_visible();page.evaluate('window.scrollTo(0,0)');page.screenshot(path=str(Path(tempfile.gettempdir())/f'kan-step12-batches-{width}.png'),full_page=True);assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     go(page,'/shift/close');page.locator('input[inputmode="numeric"]').fill('65000');page.get_by_role('button',name='Close till',exact=True).click();expect(page.get_by_role('heading',name='Till closed',exact=True)).to_be_visible();before=reconcile(page);print(json.dumps({'batchStage':'local books reconciled','width':width,'live':live}),flush=True);unlock(page);more(page)
@@ -164,7 +176,7 @@ def run():
      replay.close()
     assert not errors,errors;target.close();source.close();print(json.dumps({'batchWidthPassed':width,'transport':'real HTTP' if live else 'offline IndexedDB'}),flush=True)
    success=True
-   if not args.pharmacy:print(json.dumps({'batches':'passed','FEFO_costs':True,'cash_COGS':7000,'credit_COGS':10500,'original_void':True,'stock':2,'deni':0,'expected_cash':65000,'variance':0,'backup_restore_replay':True,'cloud_roundtrip':live,'seven_shop_days':'pending'}))
+   if not args.pharmacy:print(json.dumps({'batches':'passed','FEFO_costs':True,'cash_COGS':7000,'credit_COGS':10500,'original_void':True,'stock':2,'deni':0,'expected_cash':65000,'variance':0,'backup_restore_replay':True,'cloud_roundtrip':live,'agro_whole_kg':args.agro,'seven_shop_days':'pending'}))
   finally:
    browser.close()
    if success and backup_path.exists():backup_path.unlink()
