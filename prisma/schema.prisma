@@ -925,6 +925,9 @@ model LaundryTicket {
   customer_name String
   items         String
   piece_count   Int
+  kind          String   @default("laundry")
+  due_on        DateTime? @db.Date
+  measurements  String?
   status        String   @default("received")
   created_at    DateTime @default(now())
   updated_at    DateTime @updatedAt
@@ -932,4 +935,5 @@ model LaundryTicket {
 
   @@unique([shop_id, number])
   @@index([shop_id, status, number])
+  @@index([shop_id, kind, status, number])
 }

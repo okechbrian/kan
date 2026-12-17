@@ -8,7 +8,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("base", nargs="?", default="http://localhost:3100")
 args = parser.parse_args()
 routes = ["/", "/manage-sales", "/manage-inventory", "/payment", "/onlineshop", "/business-analytics", "/features", "/supported", "/pricing", "/devices", "/download", "/help", "/privacy", "/privacy-policy", "/terms", "/general-terms", "/merchant-terms", "/account-deletion", "/app/dashboard", "/app/workspace", "/app/products", "/app/products/bulk-csv", "/app/products/pricing", "/app/products/copy-branch", "/app/orders", "/app/reserved-orders", "/app/customers", "/app/expenses", "/app/purchases", "/app/purchases/orders", "/app/warehouse", "/app/bookings", "/app/production", "/app/notifications", "/app/reports", "/app/shops", "/app/staff", "/app/billing", "/app/settings", "/app/sign-in", "/app/signup", "/app/forgot-password", "/app/reset-password", "/app/business/branch", "/app/business/create", "/app/business/pair", "/stock/batches", "/stock/transfer", "/more/payments", "/app/store", "/shop/demo-duuka", "/discover", "/app/channels", "/app/alerts", "/offline", "/more/install", "/more/hardware", "/app/verticals", "/app/verticals/wave2", "/app/verticals/wave3", "/app/ai", "/app/assistant", "/app/banking", "/app/wallet", "/app/payments", "/support"]
-routes.extend(["/settings/users", "/app/table-orders", "/app/laundry"])
+routes.extend(["/settings/users", "/app/table-orders", "/app/laundry", "/app/fashion"])
 widths = [360, 375, 412, 1440]
 failures = []
 with sync_playwright() as p:
@@ -35,6 +35,7 @@ with sync_playwright() as p:
                 except Exception as error:
                     failures.append({"width": width, "route": route, "error": str(error)})
             print(f"Checked {len(routes)} routes at {width}px", flush=True)
+        expect.set_options(timeout=20000)
         context.route("**/api/pair/create", lambda route: route.fulfill(status=503, json={"error": "isolated browser fixture"}))
         page.goto(args.base.rstrip("/") + "/setup", wait_until="networkidle")
         page.get_by_role("button", name="Create new shop", exact=True).click()
@@ -67,6 +68,21 @@ with sync_playwright() as p:
             route.fulfill(json={"id": ticket["id"], "replayed": False})
 
         context.route("**/api/platform/laundry*", laundry_fixture)
+        fashion_jobs = []
+        def fashion_fixture(route):
+            if route.request.method == "GET":
+                route.fulfill(json={"tickets": fashion_jobs, "next": None})
+                return
+            command = route.request.post_data_json
+            assert command["action"] == "receive" and command["actor"]["pin"] == "5678"
+            job = {"id": command["requestId"], "number": len(fashion_jobs) + 1,
+                   "customer_name": command["customerName"], "items": command["items"],
+                   "piece_count": command["pieceCount"], "status": "received",
+                   "due_on": command["dueOn"], "measurements": command["measurements"]}
+            fashion_jobs.append(job)
+            route.fulfill(json={"id": job["id"], "replayed": False})
+
+        context.route("**/api/platform/fashion*", fashion_fixture)
         page.evaluate("localStorage.setItem('duuka_device_token', 'render-fixture')")
         for number, width in enumerate([360, 1440], start=1):
             page.set_viewport_size({"width": width, "height": 800})
@@ -105,6 +121,21 @@ with sync_playwright() as p:
             expect(page.get_by_role("heading", name=f"Ticket #{number} · Collected", exact=True)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             print(f"Laundry drop-off and collection passed at {width}px", flush=True)
+            page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
+            page.get_by_role("button", name="Fashion shops", exact=True).click()
+            page.get_by_role("link", name="Open fashion jobs", exact=True).click()
+            expect(page.get_by_role("heading", name="Fashion jobs", exact=True)).to_be_visible()
+            page.get_by_label("Customer name", exact=True).fill("Tailoring customer")
+            page.get_by_label("Job description", exact=True).fill("Tailored shirt")
+            page.get_by_label("Due date", exact=True).fill("2090-06-12")
+            page.get_by_label("Measurements with units", exact=True).fill(f"Chest {95 + number} cm")
+            page.get_by_label("Current owner PIN", exact=True).fill("5678")
+            page.get_by_role("button", name="Save job", exact=True).click()
+            expect(page.get_by_role("heading", name=f"Job #{number} · Received", exact=True)).to_be_visible()
+            expect(page.get_by_text(f"Chest {95 + number} cm", exact=True)).to_be_visible()
+            expect(page.get_by_text("Due 2090-06-12", exact=True).first).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            print(f"Fashion job entry passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

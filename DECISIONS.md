@@ -237,3 +237,7 @@ The paired owner records drop-offs with a customer name, item description and pi
 ### D96 Step 40.11 superstores
 
 Use the D58 barcode and SKU lookup at the shared till. Scan or type a code and press Enter, or choose a product manually. Validate a mixed basket with repeated scans, exact cash totals, branch stock and cash close while offline. Physical scanner acceptance follows the hardware step, and per-unit serial workflows follow the electrical pack. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D97 Step 40.12 fashion shops
+
+The paired owner records a made-to-order job with a customer, description, piece count, due date and measurements with units. Measurements belong to the job. The job moves through received, in progress, ready and collected. Collection confirms handover of all pieces. Job updates post no stock, till sale or payment. SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.

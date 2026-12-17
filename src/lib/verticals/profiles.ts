@@ -32,7 +32,7 @@ export const VERTICALS: VerticalProfile[] = [
   { id: "spas_salons", name: "Spas and salons", wave: 2, state: "available", summary: "Schedule services by staff hours, record external deposits and track upcoming appointments.", capabilities: ["bookings"], reorderLevel: 3 },
   { id: "laundries", name: "Laundries", wave: 2, state: "available", summary: "Record laundry drop-offs and track pieces through washing, ready and collected.", capabilities: ["bookings"], reorderLevel: 3 },
   { id: "superstores", name: "Superstores", wave: 3, state: "available", summary: "Scan product barcodes or SKUs into the offline till and sell from the fast-mover grid.", capabilities: ["fast_movers"], reorderLevel: 5 },
-  { id: "fashion", name: "Fashion shops", wave: 3, state: "planned", summary: "Measurements and made-to-order jobs.", capabilities: ["bookings"], reorderLevel: 3 },
+  { id: "fashion", name: "Fashion shops", wave: 3, state: "available", summary: "Save measurements and due dates for made-to-order jobs and track collection.", capabilities: ["bookings"], reorderLevel: 3 },
   { id: "agro", name: "Agro-based products", wave: 3, state: "planned", summary: "Produce units and seasonal buying.", capabilities: ["batches"], reorderLevel: 5 },
   { id: "electrical", name: "Electrical & electronics", wave: 3, state: "planned", summary: "Serial numbers and warranty records.", capabilities: ["serials"], reorderLevel: 3 },
   { id: "furniture", name: "Furniture shops", wave: 3, state: "planned", summary: "Large items, delivery and deposits.", capabilities: ["delivery", "serials"], reorderLevel: 3 },
