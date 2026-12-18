@@ -5,7 +5,10 @@ import { ownerContext } from "../../lib/dashboard/access";
 
 type Ranking = { from: string; to: string; products: { id: string; name: string; unit: string; net: number }[] };
 
-export function LeastPurchasedNotification() {
+export function ProductRankingNotification({ kind }: { kind: "least" | "most" }) {
+  const title = kind === "least" ? "Least purchased" : "Most purchased";
+  const heading = kind + "-purchased-heading";
+  const key = "kan:" + kind + "-purchased:";
   const [shopId, setShopId] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [ranking, setRanking] = useState<Ranking | null>(null);
@@ -16,11 +19,11 @@ export function LeastPurchasedNotification() {
     let mounted = true;
     void ownerContext().then(actor => {
       if (!mounted) return;
-      setEnabled(localStorage.getItem("kan:least-purchased:" + actor.shopId) !== "off");
+      setEnabled(localStorage.getItem(key + actor.shopId) !== "off");
       setShopId(actor.shopId);
     }).catch(() => { if (mounted) setError(true); });
     return () => { mounted = false; };
-  }, []);
+  }, [key]);
 
   useEffect(() => {
     if (!shopId || !enabled) return;
@@ -30,7 +33,7 @@ export function LeastPurchasedNotification() {
       if (pending) return;
       pending = true;
       try {
-        const response = await fetch("/api/platform/least-purchased?shop=" + encodeURIComponent(shopId), {
+        const response = await fetch("/api/platform/" + kind + "-purchased?shop=" + encodeURIComponent(shopId), {
           cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
         });
         if (!response.ok) throw new Error("Ranking unavailable");
@@ -50,19 +53,19 @@ export function LeastPurchasedNotification() {
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [shopId, enabled, attempt]);
+  }, [shopId, enabled, attempt, kind]);
 
   return (
-    <section className="card space-y-3" aria-labelledby="least-purchased-heading">
+    <section className="card space-y-3" aria-labelledby={heading}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="least-purchased-heading" className="font-bold">Least purchased</h2>
+        <h2 id={heading} className="font-bold">{title}</h2>
         {shopId && <label className="flex min-h-11 items-center gap-2 text-sm">
           <input type="checkbox" checked={enabled} onChange={event => {
             const value = event.target.checked;
-            localStorage.setItem("kan:least-purchased:" + shopId, value ? "on" : "off");
+            localStorage.setItem(key + shopId, value ? "on" : "off");
             setEnabled(value);
           }} />
-          Show least purchased on this device
+          Show {title.toLowerCase()} on this device
         </label>}
       </div>
       {enabled && !ranking && !error && <p role="status" className="text-sm">Checking product sales…</p>}
@@ -71,8 +74,8 @@ export function LeastPurchasedNotification() {
         {shopId && <button type="button" className="btn-secondary min-h-11" onClick={() => setAttempt(value => value + 1)}>Retry</button>}
       </div>}
       {enabled && ranking && <>
-        <p className="text-sm">Uganda dates {ranking.from} to {ranking.to} · Net units sold for in-stock products</p>
-        {ranking.products.length === 0 && <p className="text-sm">No active products with positive branch stock.</p>}
+        <p className="text-sm">Uganda dates {ranking.from} to {ranking.to} · {kind === "least" ? "Net units sold for in-stock products" : "Top products by net units sold"}</p>
+        {ranking.products.length === 0 && <p className="text-sm">{kind === "least" ? "No active products with positive branch stock." : "No products had positive net sales in this period."}</p>}
         <ul className="divide-y divide-navy/10">
           {ranking.products.map(row => <li key={row.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
             <strong>{row.name}</strong><span>{row.net} {row.unit}</span>

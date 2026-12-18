@@ -910,6 +910,26 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/expiry-notifications?*", expiry_notification_fixture)
             print(f"Near-expiry lot balances and device preference passed at {width}px", flush=True)
+            def most_purchased_fixture(route):
+                assert parse_qs(urlparse(route.request.url).query)["shop"] == [shop_id]
+                route.fulfill(json={"from": "2026-12-10", "to": "2026-12-16", "products": [
+                    {"id": "top-12", "name": "Fixture best seller", "unit": "pc", "net": 12},
+                    {"id": "top-3", "name": "Fixture tea", "unit": "pc", "net": 3},
+                ]})
+            context.route("**/api/platform/most-purchased?*", most_purchased_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
+                most = page.get_by_role("region", name="Most purchased")
+                expect(most.get_by_text("2026-12-10 to 2026-12-16", exact=False)).to_be_visible()
+                expect(most.get_by_role("listitem")).to_have_text(["Fixture best seller12 pc", "Fixture tea3 pc"])
+                preference = most.get_by_role("checkbox", name="Show most purchased on this device")
+                preference.uncheck()
+                expect(most.get_by_role("listitem")).to_have_count(0)
+                preference.check()
+                expect(most.get_by_role("listitem")).to_have_count(2)
+            finally:
+                context.unroute("**/api/platform/most-purchased?*", most_purchased_fixture)
+            print(f"Most-purchased alert and device preference passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

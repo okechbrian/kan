@@ -5,8 +5,9 @@ import { randomUUID } from "node:crypto";
 import { SYNC_TRANSACTION_OPTIONS } from "../src/lib/server-sync";
 import { ugandaDate } from "../src/lib/commerce/batch-ledger";
 import { GET } from "../src/app/api/platform/least-purchased/route";
+import { GET as MOST } from "../src/app/api/platform/most-purchased/route";
 
-it.skipIf(process.env.KAN_LEAST_PURCHASED_INTEGRATION !== "1")("ranks in-stock products by net units over seven completed Uganda days", async () => {
+it.skipIf(process.env.KAN_LEAST_PURCHASED_INTEGRATION !== "1")("ranks both ends of net units over seven completed Uganda days", async () => {
   const fixture = JSON.parse(readFileSync(process.env.KAN_TRANSFER_MANIFEST!, "utf8"));
   const db = new PrismaClient();
   const zero = randomUUID(), out = randomUUID(), shift = randomUUID();
@@ -27,12 +28,13 @@ it.skipIf(process.env.KAN_LEAST_PURCHASED_INTEGRATION !== "1")("ranks in-stock p
         { id: randomUUID(), created_at: new Date(date(-7).getTime() - 1), status: "completed", qty: 20 },
         { id: randomUUID(), created_at: date(0), status: "completed", qty: 20 },
         { id: randomUUID(), created_at: date(-2), status: "voided", qty: 20 },
+        { id: randomUUID(), created_at: date(-2), status: "completed", qty: 8, productId: out },
       ];
       for (const sale of sales) {
         await tx.sale.create({ data: { id: sale.id, shop_id: fixture.shop, shift_id: shift, user_id: fixture.owner,
           status: sale.status, created_at: sale.created_at, total: 1000 * sale.qty } });
         const line = randomUUID();
-        await tx.saleLine.create({ data: { id: line, sale_id: sale.id, product_id: fixture.product,
+        await tx.saleLine.create({ data: { id: line, sale_id: sale.id, product_id: sale.productId ?? fixture.product,
           qty: sale.qty, unit_price: 1000, line_total: 1000 * sale.qty, buying_price_snapshot: 500 } });
         if (sale === sales[0]) await tx.stockMovement.create({ data: {
           id: "ret:" + randomUUID() + ":" + line, ref_id: sale.id, product_id: fixture.product,
@@ -51,5 +53,15 @@ it.skipIf(process.env.KAN_LEAST_PURCHASED_INTEGRATION !== "1")("ranks in-stock p
     expect((await (await view(fixture.shop, fixture.sessions[1])).json())).toEqual(result);
     expect((await view(fixture.control.shop, fixture.sessions[0])).status).toBe(404);
     expect((await view(fixture.shop)).status).toBe(401);
+    const top = (shop: string, session: string) => MOST(new Request("http://localhost/api/platform/most-purchased?" +
+      new URLSearchParams({ shop }), { headers: { Cookie: "kan_session=" + session } }));
+    const best = await top(fixture.shop, fixture.sessions[0]);
+    expect(best.status).toBe(200);
+    const ranked = await best.json();
+    expect(ranked).toMatchObject({ from: result.from, to: result.to });
+    expect(ranked.products.map((row: { id: string; net: number }) => [row.id, row.net]))
+      .toEqual([[out, 8], [fixture.product, 3]]);
+    expect(await (await top(fixture.shop, fixture.sessions[1])).json()).toEqual(ranked);
+    expect((await top(fixture.control.shop, fixture.sessions[0])).status).toBe(404);
   } finally { await db.$disconnect(); }
 }, 180000);

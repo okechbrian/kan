@@ -9,7 +9,7 @@ import { db } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import { deniAlerts, expiryAlerts, stockAlerts } from "../../lib/analytics/alerts";
 import { ShiftReportNotifications } from "./ShiftReportNotifications";
-import { LeastPurchasedNotification } from "./LeastPurchasedNotification";
+import { ProductRankingNotification } from "./ProductRankingNotification";
 import { StockNotifications } from "./StockNotifications";
 import { StaffNotifications } from "./StaffNotifications";
 import { NewOrderNotifications } from "./NewOrderNotifications";
@@ -111,9 +111,10 @@ export function NotificationsPanel() {
       <NewOrderNotifications />
       <StaffNotifications />
       <StockNotifications />
-      <LeastPurchasedNotification />
+      <ProductRankingNotification kind="least" />
       <ShiftReportNotifications />
       <StockNotifications kind="expiry" />
+      <ProductRankingNotification kind="most" />
 
       {loading ? (
         <div className="card text-sm text-navy/60">Checking shop notifications...</div>

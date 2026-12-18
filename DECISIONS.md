@@ -341,3 +341,7 @@ Brian approved in-app notifications for completed till closes. Reuse the closed 
 ### D118 — Step 43.06 near-expiry notifications (2026-12-18)
 
 Reuse the existing 30-day expiry warning and Uganda date boundaries, including expiry today. Report one entry per tracked lot with a positive movement-ledger balance. Keep the paired till’s local view and preserve the expired-stock warning. Device preferences control in-app display.
+
+### D119 — Step 43.07 most-purchased notifications (2026-12-18)
+
+Use the same completed Uganda date window and posted sale/return ledger as least purchased. Rank up to five active products with positive net units sold, including products that have since exhausted stock. Each device can show or hide the in-app ranking.
