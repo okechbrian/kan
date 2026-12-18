@@ -293,3 +293,7 @@ Report posted goods receipts and supplier returns by Uganda goods date for the a
 ### D110 Sequential report work, starting with Step 41.07
 
 Brian authorized continuing the plan in order until input is required. Verify and release one substep at a time. The Refunds and voids report uses branch-scoped reversals and Uganda posting dates. Undated legacy voids appear in the unfiltered report only. Existing deferrals carry forward.
+
+#### Step 41.08 Staff sales
+
+Attribute completed and voided records to the original seller and Uganda sale date in the authorized branch. Keep unidentified sellers in an unattributed row. Gross sales use completed sales. Screen, CSV and print agree.

@@ -34,7 +34,7 @@ import { StatusBadge } from "../site/StatusBadge";
 export function ReportsPanel() {
   const [active, setActive] = useState<ReportKey>("sales-report");
   const [returns,setReturns] = useState<ReturnType<typeof returnReport>>([]);
-  const [sales, setSales] = useState<SaleLike[]>([]);
+  const [sales, setSales] = useState<(SaleLike & { userId: string })[]>([]);
   const [deniLedger, setDeniLedger] = useState<DeniLedger[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
@@ -62,9 +62,11 @@ export function ReportsPanel() {
   const refundsActive = active === "refund-overview";
   const [refundPeriod, setRefundPeriod] = useState({ from: "", to: "" });
   const [voidDates, setVoidDates] = useState<Record<string, string>>({});
-  const datedReport = refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
-  const activePeriod = refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
+  const staffActive = active === "staff-overview";
+  const [staffPeriod, setStaffPeriod] = useState({ from: "", to: "" });
+  const datedReport = staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const activePeriod = staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(inventoryActive ? { from: "", to: inventoryDate } : activePeriod);
 
   useEffect(() => {
@@ -121,6 +123,7 @@ export function ReportsPanel() {
       setSales(
         saleRows.map((row) => ({
           id: row.id,
+          userId: row.user_id,
           created_at: row.created_at,
           status: row.status,
           total: row.total,
@@ -239,6 +242,22 @@ export function ReportsPanel() {
     ...computed.voided.map(row => ({ ...row, kind: "Void", posted: voidDates[row.id] ?? "" })),
   ].filter(row => row.posted ? inSalesPeriod(row.posted, refundPeriod) : !refundPeriod.from && !refundPeriod.to)
     .sort((a, b) => b.posted.localeCompare(a.posted) || a.id.localeCompare(b.id)), [returns, computed.voided, voidDates, refundPeriod]);
+  const staffRows = useMemo(() => {
+    const people = new Map(users.map(user => [user.id, user]));
+    const rows = new Map<string, { id: string; name: string; completed: number; voided: number; gross: number }>();
+    for (const sale of sales) {
+      if (!inSalesPeriod(sale.created_at, staffPeriod)) continue;
+      const user = people.get(sale.userId);
+      const id = user?.id ?? "";
+      const row = rows.get(id) ?? { id, name: user?.name ?? "Unattributed staff", completed: 0, voided: 0, gross: 0 };
+      if (sale.status === "completed") {
+        row.completed++;
+        row.gross += sale.total;
+      } else if (sale.status === "voided") row.voided++;
+      rows.set(id, row);
+    }
+    return Array.from(rows.values()).sort((a, b) => b.gross - a.gross || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  }, [sales, staffPeriod, users]);
   const dateControls = (
     <>
       <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
@@ -265,6 +284,10 @@ export function ReportsPanel() {
       csv = transactionCsv(branchName, transactionPeriod, transactions);
     } else if (customersActive) {
       csv = customerDeniCsv(branchName, customerPeriod, customerRows);
+    } else if (staffActive) {
+      csv = toCsv(["Staff", "Completed sales", "Voided sales", "Gross UGX", "Branch", "From Uganda date", "To Uganda date"],
+        staffRows.map(row => ["Staff: " + row.name, row.completed, row.voided, row.gross,
+          "Branch: " + branchName, staffPeriod.from, staffPeriod.to]));
     } else if (refundsActive) {
       csv = toCsv(["Uganda posting date", "Reference", "Type", "Reversed UGX", "Branch"],
         refunds.map(row => [row.posted ? ugandaDate(row.posted) : "Unknown", "Ref: " + row.id,
@@ -552,18 +575,27 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "staff-overview" ? (
-        <DataTable
-          rows={users}
-          rowKey={(u) => u.id}
-          emptyMessage="No staff PIN users found."
-          columns={[
-            { key: "name", header: "Staff", render: (u) => u.name },
-            { key: "role", header: "Role", render: (u) => u.role },
-            { key: "active", header: "Active", render: (u) => (u.active ? "Yes" : "No") },
-          ]}
-        />
-      ) : null}
+      {staffActive && (
+        <section className="space-y-4" aria-labelledby="staff-report-heading">
+          <h2 id="staff-report-heading" className="text-xl font-bold">Staff sales</h2>
+          {dateControls}
+          <p className="text-sm">Sales are attributed to the staff member who recorded them, using the original sale date.</p>
+          {validPeriod && <>
+            <StatCard label="Gross completed sales" value={ugx(staffRows.reduce((sum, row) => sum + row.gross, 0))} />
+            <DataTable
+              rows={staffRows}
+              rowKey={row => row.id}
+              emptyMessage="No staff sales in this date range. Change the dates or record sales at the till."
+              columns={[
+                { key: "staff", header: "Staff", render: row => row.name },
+                { key: "count", header: "Completed sales", align: "right", render: row => row.completed },
+                { key: "voided", header: "Voided sales", align: "right", render: row => row.voided },
+                { key: "gross", header: "Gross sales", align: "right", numeric: true, render: row => ugx(row.gross) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "warehouse-overview" ? (
         <DataTable

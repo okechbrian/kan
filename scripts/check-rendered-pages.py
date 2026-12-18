@@ -337,7 +337,8 @@ with sync_playwright() as p:
                         ['report-void', shop, '2026-12-17T11:00:00Z', 7000, 'voided'],
                         ['report-foreign', 'other-branch', '2026-12-17T12:00:00Z', 99000, 'completed'],
                         ['report-after', shop, '2026-12-17T21:00:00Z', 8000, 'completed'],
-                    ]) sales.put({id, shop_id: branch, created_at: at, total, status});
+                    ]) sales.put({id, shop_id: branch, created_at: at, total, status,
+                        user_id: status === 'voided' ? 'previous-staff' : localStorage.getItem('duuka_user_id')});
                     tx.objectStore('sale_lines').put({id: 'report-line', sale_id: 'report-sale',
                         product_id: 'fixture-item', qty: 3, unit_price: 4000, buying_price_snapshot: 1000, line_total: 12000});
                     tx.objectStore('tenders').put({id: 'report-tender', sale_id: 'report-sale', method: 'cash', amount: 12000});
@@ -603,6 +604,29 @@ with sync_playwright() as p:
             expect(refunds.get_by_role("row").filter(has_text="ret:report")).to_contain_text("UGX 4,000")
             expect(refunds.get_by_text("report-void", exact=True)).to_have_count(0)
             print(f"Refunds and voids posting dates, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Staff sales", exact=True).click()
+            staff = page.get_by_role("region", name="Staff sales", exact=True)
+            staff.get_by_label("From date", exact=True).fill("2026-12-17")
+            staff.get_by_label("To date", exact=True).fill("2026-12-17")
+            seller = staff.get_by_role("row").filter(has_text="Fixture owner")
+            expect(seller.get_by_role("cell")).to_have_text(["Fixture owner", "1", "0", "UGX 12,000"])
+            expect(staff.get_by_role("row").filter(has_text="Unattributed staff").get_by_role("cell")).to_have_text([
+                "Unattributed staff", "0", "1", "UGX 0"
+            ])
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert "Staff: Fixture owner,1,0,12000,Branch: Vertical profile fixture,2026-12-17,2026-12-17" in csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(seller).to_be_visible()
+                expect(staff.get_by_label("From date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Staff sales attribution, branch scope, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
