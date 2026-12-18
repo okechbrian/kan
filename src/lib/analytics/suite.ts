@@ -44,24 +44,6 @@ export function expensesByCategory(
   return Array.from(grouped.values()).sort((a, b) => b.total - a.total);
 }
 
-export function accountStatement(input: {
-  sales: readonly { status: string; total: number }[];
-  expenses: readonly { amount: number }[];
-  purchases: readonly { paid: number }[];
-}) {
-  let grossSales = 0;
-  let voidedTotal = 0;
-  for (const s of input.sales) {
-    if (s.status === "completed") grossSales += s.total;
-    else if (s.status === "voided") voidedTotal += s.total;
-  }
-  const totalExpenses = input.expenses.reduce((sum, e) => sum + e.amount, 0);
-  const purchasesPaid = input.purchases.reduce((sum, p) => sum + p.paid, 0);
-  const netCashFlow = grossSales - totalExpenses - purchasesPaid;
-
-  return { grossSales, voidedTotal, totalExpenses, purchasesPaid, netCashFlow };
-}
-
 function csvCell(value: string | number): string {
   const str = String(value);
   if (/[",\r\n]/.test(str)) {

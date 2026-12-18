@@ -400,6 +400,12 @@ with sync_playwright() as p:
                         ['cash-draw-excluded', 'draw', 8000],
                     ]) tx.objectStore('cash_movements').put({id, shop_id: shop, type, amount,
                         created_at: '2026-12-17T20:59:59Z', reason: 'Expense fixture'});
+                    for (const [id, shop_id, type, amount, created_at] of [
+                        ['statement-collection', shop, 'collection_cash', 6000, '2026-12-25T21:00:00Z'],
+                        ['statement-refund', shop, 'refund', 2000, '2026-12-26T10:00:00Z'],
+                        ['statement-previous', shop, 'draw', 9000, '2026-12-25T20:59:59Z'],
+                        ['statement-foreign', 'other-branch', 'draw', 70000, '2026-12-26T10:00:00Z'],
+                    ]) tx.objectStore('cash_movements').put({id, shop_id, type, amount, created_at});
                     tx.oncomplete = () => { connection.close(); resolve(); };
                     tx.onerror = () => { connection.close(); reject(tx.error); };
                 };
@@ -717,6 +723,27 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/transfers?*", transfer_report_fixture)
             print(f"Branch transfers, Uganda date filters, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Account statement", exact=True).click()
+            statement = page.get_by_role("region", name="Account statement", exact=True)
+            statement.get_by_label("From date", exact=True).fill("2026-12-26")
+            statement.get_by_label("To date", exact=True).fill("2026-12-26")
+            expect(statement.get_by_text("UGX 4,000", exact=True)).to_be_visible()
+            expect(statement.get_by_text("statement-previous", exact=True)).to_have_count(0)
+            expect(statement.get_by_text("statement-foreign", exact=True)).to_have_count(0)
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert ",,Total,6000,2000,4000,Branch: Vertical profile fixture,2026-12-26,2026-12-26," in csv, csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(statement.get_by_text("statement-collection", exact=True)).to_be_visible()
+                expect(statement.get_by_label("From date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Branch cash statement, Uganda dates, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

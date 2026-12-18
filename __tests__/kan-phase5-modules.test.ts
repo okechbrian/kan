@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { POST as storeOrderPost } from "../src/app/api/store/orders/route";
 import {
-  accountStatement,
   expensesByCategory,
   inventoryValuation,
   REPORT_KEYS,
@@ -33,22 +32,6 @@ describe("Kan Phase 5 — 12 analytics reports, store orders, bookings & product
       { category: "Rent", amount: 50000 },
     ]);
     expect(cats[0]).toEqual({ category: "Rent", total: 350000, count: 2 });
-
-    const stmt = accountStatement({
-      sales: [
-        { status: "completed", total: 500000 },
-        { status: "voided", total: 20000 },
-      ],
-      expenses: [{ amount: 50000 }],
-      purchases: [{ paid: 200000 }],
-    });
-    expect(stmt).toEqual({
-      grossSales: 500000,
-      voidedTotal: 20000,
-      totalExpenses: 50000,
-      purchasesPaid: 200000,
-      netCashFlow: 250000,
-    });
   });
 
   it("formats RFC4180 CSV cleanly", () => {

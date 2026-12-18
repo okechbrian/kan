@@ -4,7 +4,7 @@ import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
-import { db, type Batch, type StockMovement, type Customer, type DeniLedger, type ExpenseRecord, type Product, type PurchaseRecord, type User, type Warehouse } from "../../lib/db";
+import { db, type Batch, type StockMovement, type Customer, type DeniLedger, type ExpenseRecord, type Product, type CashMovement, type User, type Warehouse } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import {
   averageBasket,
@@ -21,9 +21,10 @@ import { purchaseReportCsv, type PurchaseReportRow } from "../../lib/analytics/p
 import { warehouseBalances, type LocationBalance } from "../../lib/commerce/warehouses";
 import { ugandaDate } from "../../lib/commerce/batch-ledger";
 import { transferReportCsv, type TransferReportRow } from "../../lib/analytics/transfers-report";
+import { cashStatement, cashStatementCsv } from "../../lib/analytics/cash-statement";
 import { returnReport } from "../../lib/analytics/returns";
 import {
-  accountStatement,
+
   expensesByCategory,
   REPORT_KEYS,
   toCsv,
@@ -42,7 +43,7 @@ export function ReportsPanel() {
   const [inventoryLedger, setInventoryLedger] = useState<{shopId: string; batches: Batch[]; movements: StockMovement[]} | null>(null);
   const [inventoryDate, setInventoryDate] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
-  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
+  const [cashMoves, setCashMoves] = useState<CashMovement[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,46 +72,44 @@ export function ReportsPanel() {
   const transfersActive = active === "warehouse-transfers";
   const [transferPeriod, setTransferPeriod] = useState({ from: "", to: "" });
   const [transferReport, setTransferReport] = useState<{ key: string; rows: TransferReportRow[]; error: string } | null>(null);
-  const datedReport = transfersActive || restockActive || warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
-  const activePeriod = transfersActive ? transferPeriod : staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = transfersActive ? setTransferPeriod : staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
+  const statementActive = active === "view-statement";
+  const [statementPeriod, setStatementPeriod] = useState({ from: "", to: "" });
+  const datedReport = statementActive || transfersActive || restockActive || warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const activePeriod = statementActive ? statementPeriod : transfersActive ? transferPeriod : staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = statementActive ? setStatementPeriod : transfersActive ? setTransferPeriod : staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(inventoryActive || warehousesActive || restockActive
     ? { from: "", to: restockActive ? restockDate : warehousesActive ? warehouseDate : inventoryDate } : activePeriod);
 
   useEffect(() => {
     async function load() {
       const actor = await permissionContext("view_reports");
-      const [{ branch, saleRows, allTenders, allLines, stockMovements, prodRows, batchRows, whRows },
+      const [{ branch, saleRows, allTenders, allLines, stockMovements, prodRows, batchRows, whRows, cashMoves },
         [custRows, deniRows],
-        [expRows, cashMoves],
-        purRows,
+        expRows,
         userRows,
       ] = await Promise.all([
-        db.transaction("r", [db.shops, db.sales, db.tenders, db.sale_lines, db.stock_movements, db.products, db.batches, db.warehouses], async () => {
-          const [branch, saleRows, stockMovements, prodRows, batchRows, whRows] = await Promise.all([
+        db.transaction("r", [db.shops, db.sales, db.tenders, db.sale_lines, db.stock_movements, db.products, db.batches, db.warehouses, db.cash_movements], async () => {
+          const [branch, saleRows, stockMovements, prodRows, batchRows, whRows, cashMoves] = await Promise.all([
             db.shops.get(actor.shopId),
             db.sales.where("shop_id").equals(actor.shopId).toArray(),
             db.stock_movements.where("shop_id").equals(actor.shopId).toArray(),
             db.products.where("shop_id").equals(actor.shopId).toArray(),
             db.batches.where("shop_id").equals(actor.shopId).toArray(),
             db.warehouses.where("shop_id").equals(actor.shopId).toArray(),
+            db.cash_movements.where("shop_id").equals(actor.shopId).toArray(),
           ]);
           const ids = saleRows.map(row => row.id);
           const [allTenders, allLines] = await Promise.all([
             db.tenders.where("sale_id").anyOf(ids).toArray(),
             db.sale_lines.where("sale_id").anyOf(ids).toArray(),
           ]);
-          return { branch, saleRows, allTenders, allLines, stockMovements, prodRows, batchRows, whRows };
+          return { branch, saleRows, allTenders, allLines, stockMovements, prodRows, batchRows, whRows, cashMoves };
         }),
         db.transaction("r", [db.customers, db.deni_ledger], () => Promise.all([
           db.customers.where("shop_id").equals(actor.shopId).toArray(),
           db.deni_ledger.where("shop_id").equals(actor.shopId).toArray(),
         ])),
-        db.transaction("r", [db.expenses, db.cash_movements], () => Promise.all([
-          db.expenses.where("shop_id").equals(actor.shopId).toArray(),
-          db.cash_movements.where("shop_id").equals(actor.shopId).toArray(),
-        ])),
-        ownerRows(db.purchases, false, "view_reports"),
+        db.expenses.where("shop_id").equals(actor.shopId).toArray(),
         ownerRows(db.users, false, "view_reports"),
       ]);
 
@@ -165,7 +164,7 @@ export function ReportsPanel() {
       setDeniLedger(deniRows);
       setProducts(prodRows);
       setInventoryLedger({ shopId: actor.shopId, batches: batchRows, movements: stockMovements });
-      setPurchases(purRows);
+      setCashMoves(cashMoves);
       setUsers(userRows);
       setWarehouses(whRows);
       setLoading(false);
@@ -187,7 +186,6 @@ export function ReportsPanel() {
     const returnedCost = periodReturns.reduce((sum, row) => sum + row.cost, 0);
     return {
       returnedValue,
-      statementReturns: returns.reduce((sum, row) => sum + row.total, 0),
       totalSales: grossSales,
       completedCount: days.reduce((sum, row) => sum + row.count, 0),
       basket: averageBasket(periodSales),
@@ -195,10 +193,12 @@ export function ReportsPanel() {
       topProducts: productPerformance(periodSales),
       profit: profitEstimate(periodSales, totalExp) - returnedValue + returnedCost,
       days,
-      statement: accountStatement({ sales, expenses, purchases }),
       voided: sales.filter(row => row.status === "voided"),
     };
-  }, [sales, expenses, purchases, returns, period]);
+  }, [sales, expenses, returns, period]);
+
+  const statement = useMemo(() => statementActive ? cashStatement(sales, cashMoves, voidDates, statementPeriod) : null,
+    [statementActive, sales, cashMoves, voidDates, statementPeriod]);
 
   const transactions = useMemo(
     () => transactionRows(sales, returns, transactionPeriod),
@@ -364,18 +364,8 @@ export function ReportsPanel() {
       csv = toCsv(["Category", "Entries", "Total UGX", "Branch", "From Uganda date", "To Uganda date"],
         expenseCategories.map(row => ["Category: " + row.category, row.count, row.total,
           "Branch: " + branchName, expensePeriod.from, expensePeriod.to]));
-    } else {
-      csv = toCsv(
-        ["Metric", "Value UGX"],
-        [
-          ["Gross sales", computed.statement.grossSales],
-          ["Voided sales", computed.statement.voidedTotal],
-          ["Expenses", computed.statement.totalExpenses],
-          ["Purchases paid", computed.statement.purchasesPaid],
-          ["Returns", computed.statementReturns],
-          ["Estimate after returns", computed.statement.netCashFlow - computed.statementReturns],
-        ],
-      );
+    } else if (statement) {
+      csv = cashStatementCsv(branchName, statementPeriod, statement);
     }
 
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -735,19 +725,32 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "view-statement" ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <StatCard label="Gross sales" value={ugx(computed.statement.grossSales)} />
-          <StatCard label="Voided / refunds" value={ugx(computed.statement.voidedTotal)} deltaTone="guava" />
-          <StatCard label="Expenses" value={ugx(computed.statement.totalExpenses)} deltaTone="guava" />
-          <StatCard label="Purchases paid" value={ugx(computed.statement.purchasesPaid)} />
-          <StatCard
-            label="Estimate after returns"
-            value={ugx(computed.statement.netCashFlow - computed.statementReturns)}
-            deltaTone={computed.statement.netCashFlow >= 0 ? "teal" : "guava"}
-          />
-        </div>
-      ) : null}
+      {statement && (
+        <section className="space-y-4" aria-labelledby="statement-report-heading">
+          <h2 id="statement-report-heading" className="text-xl font-bold">Account statement</h2>
+          {dateControls}
+          <p className="text-sm">Branch till cash movements. Opening floats and cash counted at close are recorded on shifts.</p>
+          {validPeriod && <>
+            {statement.undatedVoids > 0 && (
+              <p role="status" className="text-sm">{statement.undatedVoids} voided cash sales were omitted with their reversals because their posting dates are missing.</p>
+            )}
+            <div className="grid gap-4 sm:grid-cols-3">
+              <StatCard label="Cash in" value={ugx(statement.cashIn)} />
+              <StatCard label="Cash out" value={ugx(statement.cashOut)} />
+              <StatCard label="Net cash movement" value={ugx(statement.net)} />
+            </div>
+            <DataTable rows={statement.rows} rowKey={row => row.id}
+              emptyMessage="No till cash movements in this date range. Change the dates to see other entries."
+              columns={[
+                { key: "day", header: "Uganda date", render: row => row.day },
+                { key: "kind", header: "Type", render: row => row.kind },
+                { key: "reference", header: "Reference", render: row => <span className="break-all">{row.reference}</span> },
+                { key: "amount", header: "Cash movement", align: "right", render: row => ugx(row.amount) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
     </div>
   );
 }

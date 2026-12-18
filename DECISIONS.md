@@ -309,3 +309,7 @@ Compare branch ledger quantities through the selected Uganda business day with c
 #### Step 41.11 Stock transfers
 
 Report cloud transfers involving the authorized till branch, including same-branch location moves once. Filter on Uganda creation dates and show the latest status and product-line count. Screen, CSV and print share the same rows.
+
+### D111 — Step 41.12 branch till cash statement (2026-12-18)
+
+Brian approved the recommended branch till cash scope. Use posted cash tenders and cash movements, with void reversals dated from the stock ledger. Omit a legacy undated void together with its original cash tender and disclose the count. Opening float and counted cash belong to the shift record. Use Uganda dates and the same ledger rows for screen, CSV and print.
