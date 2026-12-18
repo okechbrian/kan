@@ -328,7 +328,7 @@ with sync_playwright() as p:
                 open.onerror = () => reject(open.error);
                 open.onsuccess = () => {
                     const connection = open.result;
-                    const tx = connection.transaction(['sales', 'sale_lines', 'tenders', 'stock_movements', 'products', 'batches'], 'readwrite');
+                    const tx = connection.transaction(['sales', 'sale_lines', 'tenders', 'stock_movements', 'products', 'batches', 'warehouses'], 'readwrite');
                     const shop = localStorage.getItem('duuka_shop_id');
                     const sales = tx.objectStore('sales');
                     for (const [id, branch, at, total, status] of [
@@ -352,8 +352,9 @@ with sync_playwright() as p:
                         buying_price: 500, selling_price: 800, stock_qty: -1});
                     products.put({id: 'inventory-foreign', shop_id: 'other-branch', name: 'Foreign inventory fixture',
                         unit: 'pc', buying_price: 20000, selling_price: 30000, stock_qty: 10});
+                    tx.objectStore('warehouses').put({id: 'inventory-warehouse', shop_id: shop, name: 'Fixture store', active: true});
                     tx.objectStore('batches').put({id: 'inventory-lot', shop_id: shop, product_id: 'inventory-fixture',
-                        ledger_tracked: true, unit_cost: 1017, quantity: 77});
+                        warehouse_id: 'inventory-warehouse', ledger_tracked: true, unit_cost: 1017, quantity: 77});
                     const stock = tx.objectStore('stock_movements');
                     stock.put({id: 'posted-void', shop_id: shop, product_id: 'inventory-fixture', type: 'void',
                         ref_id: 'report-void', created_at: '2026-12-17T21:00:00Z', qty_delta: 1});
@@ -627,6 +628,29 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Staff sales attribution, branch scope, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Warehouses", exact=True).click()
+            warehouse = page.get_by_role("region", name="Warehouses", exact=True)
+            warehouse.get_by_label("As of date", exact=True).fill("2026-12-16")
+            location = warehouse.get_by_role("row").filter(has_text="Fixture store")
+            expect(location.get_by_role("cell")).to_have_text([
+                "Fixture store", "Inventory fixture", "2 pc", "UGX 2,034", "Recorded lot"
+            ])
+            expect(warehouse.get_by_role("row").filter(has_text="Shortage fixture")).to_contain_text("Till / unassigned")
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert "Location: Fixture store,Product: Inventory fixture,pc,2,2034,Recorded lot,Branch: Vertical profile fixture,2026-12-16" in csv
+            assert "Location: Till / unassigned,Product: Shortage fixture,pc,-1,-500,Estimate" in csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(location).to_be_visible()
+                expect(warehouse.get_by_label("As of date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Warehouse location ledger, Uganda cutoff, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

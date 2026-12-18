@@ -297,3 +297,7 @@ Brian authorized continuing the plan in order until input is required. Verify an
 #### Step 41.08 Staff sales
 
 Attribute completed and voided records to the original seller and Uganda sale date in the authorized branch. Keep unidentified sellers in an unattributed row. Gross sales use completed sales. Screen, CSV and print agree.
+
+#### Step 41.09 Warehouses
+
+Report branch stock movements by location through the selected Uganda business day. Keep till and unassigned stock visible, preserve shortages, and disclose estimated costs. Screen, CSV and print use the same location balances.

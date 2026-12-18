@@ -18,6 +18,7 @@ import { transactionRows, transactionCsv } from "../../lib/analytics/transaction
 import { customerDeniCsv, customerDeniRows } from "../../lib/analytics/customer-deni-report";
 import { inventoryReport, inventoryReportCsv } from "../../lib/analytics/inventory-report";
 import { purchaseReportCsv, type PurchaseReportRow } from "../../lib/analytics/purchases-report";
+import { warehouseBalances, type LocationBalance } from "../../lib/commerce/warehouses";
 import { ugandaDate } from "../../lib/commerce/batch-ledger";
 import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
@@ -64,10 +65,13 @@ export function ReportsPanel() {
   const [voidDates, setVoidDates] = useState<Record<string, string>>({});
   const staffActive = active === "staff-overview";
   const [staffPeriod, setStaffPeriod] = useState({ from: "", to: "" });
-  const datedReport = staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const warehousesActive = active === "warehouse-overview";
+  const [warehouseDate, setWarehouseDate] = useState("");
+  const datedReport = warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
   const activePeriod = staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
   const setActivePeriod = staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
-  const validPeriod = validSalesPeriod(inventoryActive ? { from: "", to: inventoryDate } : activePeriod);
+  const validPeriod = validSalesPeriod(inventoryActive || warehousesActive
+    ? { from: "", to: warehousesActive ? warehouseDate : inventoryDate } : activePeriod);
 
   useEffect(() => {
     async function load() {
@@ -236,7 +240,18 @@ export function ReportsPanel() {
     void loadPurchaseReport();
     return () => controller.abort();
   }, [purchasesActive, validPeriod, purchasePeriod, purchaseKey]);
-  const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
+  const warehouseReport = useMemo(() => {
+    if (!warehousesActive || !inventoryLedger || !validPeriod) return { rows: [], totalValue: 0, error: "" };
+    try {
+      const movements = inventoryLedger.movements.filter(row => inSalesPeriod(row.created_at, { from: "", to: warehouseDate }));
+      return { ...warehouseBalances(inventoryLedger.shopId, products, inventoryLedger.batches, warehouses, movements), error: "" };
+    } catch {
+      return { rows: [], totalValue: 0, error: "Warehouse balances could not be reconciled. Review stock and lot references." };
+    }
+  }, [warehousesActive, inventoryLedger, products, warehouses, warehouseDate, validPeriod]);
+  const warehouseNames = useMemo(() => new Map(warehouses.map(row => [row.id, row.name])), [warehouses]);
+  const locationName = (row: LocationBalance) => row.locationId ? warehouseNames.get(row.locationId) ?? "Unknown location" : "Till / unassigned";
+  const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || warehousesActive && Boolean(warehouseReport.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
   const refunds = useMemo(() => [
     ...returns.map(row => ({ ...row, kind: "Return", posted: row.created_at })),
     ...computed.voided.map(row => ({ ...row, kind: "Void", posted: voidDates[row.id] ?? "" })),
@@ -284,6 +299,11 @@ export function ReportsPanel() {
       csv = transactionCsv(branchName, transactionPeriod, transactions);
     } else if (customersActive) {
       csv = customerDeniCsv(branchName, customerPeriod, customerRows);
+    } else if (warehousesActive) {
+      csv = toCsv(["Location", "Product", "Unit", "Quantity", "Cost UGX", "Cost basis", "Branch", "As of Uganda date"],
+        warehouseReport.rows.map(row => ["Location: " + locationName(row), "Product: " + row.name,
+          row.unit, row.quantity, row.value, row.estimated ? "Estimate" : "Recorded lot",
+          "Branch: " + branchName, warehouseDate]));
     } else if (staffActive) {
       csv = toCsv(["Staff", "Completed sales", "Voided sales", "Gross UGX", "Branch", "From Uganda date", "To Uganda date"],
         staffRows.map(row => ["Staff: " + row.name, row.completed, row.voided, row.gross,
@@ -597,17 +617,33 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "warehouse-overview" ? (
-        <DataTable
-          rows={warehouses}
-          rowKey={(w) => w.id}
-          emptyMessage="No warehouse locations configured yet."
-          columns={[
-            { key: "name", header: "Location", render: (w) => w.name },
-            { key: "active", header: "Status", render: (w) => (w.active ? "Active" : "Inactive") },
-          ]}
-        />
-      ) : null}
+      {warehousesActive && (
+        <section className="space-y-4" aria-labelledby="warehouse-report-heading">
+          <h2 id="warehouse-report-heading" className="text-xl font-bold">Warehouses</h2>
+          <p className="text-sm">Branch: {branchName} · Uganda date · {warehouseDate || "All recorded movements"}</p>
+          <label className="block text-sm font-bold print:hidden">As of date
+            <input type="date" className="input mt-1 block min-h-11" value={warehouseDate}
+              onChange={event => setWarehouseDate(event.target.value)} />
+          </label>
+          {!validPeriod && <p role="alert">Choose a valid Uganda date.</p>}
+          {warehouseReport.error && <p role="alert">{warehouseReport.error}</p>}
+          {!reportUnavailable && <>
+            <StatCard label="Total location stock value" value={ugx(warehouseReport.totalValue)} />
+            <DataTable
+              rows={warehouseReport.rows}
+              rowKey={row => JSON.stringify([row.productId, row.locationId])}
+              emptyMessage="No location balances through this date. Check the date or receive stock at the till."
+              columns={[
+                { key: "location", header: "Location", render: locationName },
+                { key: "product", header: "Product", render: row => row.name },
+                { key: "qty", header: "Quantity", align: "right", render: row => row.quantity + " " + row.unit },
+                { key: "value", header: "Cost value", align: "right", numeric: true, render: row => ugx(row.value) },
+                { key: "basis", header: "Cost basis", render: row => row.estimated ? "Estimate" : "Recorded lot" },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "warehouse-restock" ? (
         <DataTable
