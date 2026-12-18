@@ -3,6 +3,7 @@
 import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Download, Printer } from "lucide-react";
 import { db, type Batch, type StockMovement, type Customer, type DeniLedger, type ExpenseRecord, type Product, type CashMovement, type User, type Warehouse } from "../../lib/db";
 import { ugx } from "../../lib/money";
@@ -398,6 +399,7 @@ export function ReportsPanel() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href="/app/reports/scheduled" className="btn-secondary text-xs">Scheduled reports</Link>
           <button type="button" onClick={exportActiveCsv} disabled={reportUnavailable} className="btn-secondary gap-1.5 text-xs">
             <Download className="h-4 w-4" aria-hidden="true" />
             Export CSV

@@ -930,6 +930,39 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/most-purchased?*", most_purchased_fixture)
             print(f"Most-purchased alert and device preference passed at {width}px", flush=True)
+            schedule_enabled = []
+            def scheduled_sales_fixture(route):
+                if route.request.method == "POST":
+                    data = route.request.post_data_json
+                    assert data == {"shop": shop_id, "enabled": True}
+                    schedule_enabled.append(True)
+                    route.fulfill(json={"enabled": True})
+                    return
+                assert parse_qs(urlparse(route.request.url).query)["shop"] == [shop_id]
+                route.fulfill(json={"branch": "Vertical profile fixture", "enabled": bool(schedule_enabled), "reports": [
+                    {"id": "saved-sales", "day": "2026-12-17", "status": "sent", "sentAt": "2026-12-18T06:15:00+03:00",
+                     "totals": {"day": "2026-12-17", "count": 2, "gross": 12000, "refunds": 4000, "net": 8000}},
+                    {"id": "failed-sales", "day": "2026-12-16", "status": "failed", "sentAt": None, "totals": None},
+                ]})
+            context.route("**/api/platform/scheduled-sales*", scheduled_sales_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/reports", wait_until="networkidle")
+                page.get_by_role("link", name="Scheduled reports", exact=True).click()
+                page.wait_for_url("**/app/reports/scheduled")
+                expect(page.get_by_role("heading", name="Scheduled reports", exact=True)).to_be_visible()
+                inbox = page.get_by_role("region", name="Reports inbox")
+                expect(inbox.get_by_text("2 completed sales · UGX 8,000 net", exact=True)).to_be_visible()
+                schedule = page.get_by_role("checkbox", name="Schedule daily sales")
+                schedule.click()
+                expect(schedule).to_be_checked()
+                expect(inbox.get_by_text("Generation failed. Another scheduled run will retry.", exact=True)).to_be_visible()
+                with page.expect_download() as download:
+                    inbox.get_by_role("button", name="Download CSV", exact=True).click()
+                csv = download.value.path().read_text(encoding="utf-8")
+                assert "2026-12-17,2,12000,4000,8000,Branch: Vertical profile fixture" in csv, csv
+            finally:
+                context.unroute("**/api/platform/scheduled-sales*", scheduled_sales_fixture)
+            print(f"Scheduled sales opt-in, inbox, recovery status and CSV passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

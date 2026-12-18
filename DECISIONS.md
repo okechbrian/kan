@@ -345,3 +345,7 @@ Reuse the existing 30-day expiry warning and Uganda date boundaries, including e
 ### D119 — Step 43.07 most-purchased notifications (2026-12-18)
 
 Use the same completed Uganda date window and posted sale/return ledger as least purchased. Rank up to five active products with positive net units sold, including products that have since exhausted stock. Each device can show or hide the in-app ranking.
+
+### D120 — Step 44 daily sales reports in-app (2026-12-18)
+
+Brian selected an in-app Reports inbox. Owners opt the paired branch into the previous completed Uganda business day’s sales report. Save one tenant-scoped snapshot per branch and day with a CSV export, retry failed generations on later scheduler runs, and preserve saved figures as generated from synced books. Resend, SMS and other external delivery remain deferred.
