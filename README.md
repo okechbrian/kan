@@ -85,3 +85,9 @@ TLS/proxy note: `npm install` has failed with `ERR_SSL_CIPHER_OPERATION_FAILED` 
 ## Next step
 
 Follow HANDOFF.md and D56. Step 05 is verified deployed. Step 06 is verified deployed at da8b89a. Step 07 is verified deployed at 541f757. Step 08 physical Android/PC acceptance passed, including scoped cleanup. Step 09 recovery is verified deployed at 65ca3ad; seven real shop days stay pending (D57). Step 10 is verified deployed at 09caa4f; Step 11 is verified deployed at aa53c92. Step 12 is verified deployed at 75725c9. Step 13 is verified deployed at 9d1445a and Step 14 at bb2247f. Step 15 is verified deployed at 42e28e4. Step 16 is verified deployed at f7001ae. Step 17 is verified deployed at 22d1d4c. D69 authorizes Step 19. Seven real shop days remain deferred and unverified. Resend live delivery remains deferred. Deferred reference work stays tracked; automated multi-token checks do not establish physical two-device field sign-off.
+
+## Cloud database and testing
+
+Use hosted Neon PostgreSQL for server data in production and development. Do not use Docker or locally hosted PostgreSQL for this project, including tests. Run database-backed tests against a dedicated non-production Neon project or branch containing synthetic fixtures, using a separate connection string. Verify the target before running schema changes or fixtures. If a test target is unavailable, run the database-free checks and report database acceptance as pending.
+
+Keep the existing browser IndexedDB store for offline sales and queued sync. It is part of the till, not a local PostgreSQL server.

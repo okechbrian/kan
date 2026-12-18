@@ -99,3 +99,9 @@ Stop and ask, with options, if:
 - Two docs contradict each other
 
 Do not guess Uganda-specific product behaviour (deni, MoMo, float). It is already in `DOMAIN.md`.
+
+## Cloud database and testing
+
+Use hosted Neon PostgreSQL for server data in production and development. Do not use Docker or locally hosted PostgreSQL for this project, including tests. Run database-backed tests against a dedicated non-production Neon project or branch containing synthetic fixtures, using a separate connection string. Verify the target before running schema changes or fixtures. If a test target is unavailable, run the database-free checks and report database acceptance as pending.
+
+Keep the existing browser IndexedDB store for offline sales and queued sync. It is part of the till, not a local PostgreSQL server.

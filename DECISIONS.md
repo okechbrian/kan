@@ -277,3 +277,7 @@ Use the authorized till branch and Uganda dates. Reconcile opening and closing d
 ### D106 Step 41.04 Expenses
 
 Use the authorized till branch and Uganda dates. Group expenses by category, count matching cash drawer entries once, and include standalone cash expenses. Screen, CSV and print use the same filtered totals. Existing deferrals carry forward.
+
+### D107 Hosted PostgreSQL only
+
+Brian requires a cloud database for all environments. Use Neon for PostgreSQL and synthetic data in a dedicated non-production test target. Docker and locally hosted PostgreSQL are excluded from the KAN workflow. Offline IndexedDB and sync remain part of the till.
