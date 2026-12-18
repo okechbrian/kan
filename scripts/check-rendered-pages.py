@@ -744,6 +744,55 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Branch cash statement, Uganda dates, CSV and print passed at {width}px", flush=True)
+            shop_id = page.evaluate("localStorage.getItem('duuka_shop_id')")
+            dashboard_branches = [
+                {"id": shop_id, "name": "Vertical profile fixture"},
+                {"id": "dashboard-branch", "name": "Fixture Annex"},
+            ]
+
+            def dashboard_fixture(route):
+                query = parse_qs(urlparse(route.request.url).query)
+                selected = query["shop"][0]
+                assert query["business"][0]
+                branch = next(item for item in dashboard_branches if item["id"] == selected)
+                is_paired = selected == shop_id
+                net = 8000 if is_paired else 5100
+                route.fulfill(json={
+                    "branches": dashboard_branches,
+                    "branch": branch,
+                    "channels": {"storefront": is_paired, "directory": False, "woo": "Not configured"},
+                    "updatedAt": "2026-12-17T12:00:00Z",
+                    "metrics": {
+                        "dates": {"current": {"from": "2026-12-11", "to": "2026-12-17"}},
+                        "daily": [{"day": "2026-12-17", "net": net}],
+                        "net": net, "expenses": 2500, "count": 1, "deni": 900,
+                        "delta": {"net": 300, "expenses": 0, "count": 1, "deni": -100},
+                        "alerts": {"lowStock": [], "lowCount": 0, "expiryCount": 0},
+                    },
+                })
+
+            context.route("**/api/platform/dashboard?*", dashboard_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/dashboard", wait_until="networkidle")
+                expect(page.get_by_text("Synced branch ledger", exact=True)).to_be_visible()
+                chart = page.get_by_role("region", name="Daily net sales")
+                expect(chart.get_by_text("UGX 8,000", exact=True)).to_be_visible()
+                expect(page.get_by_text("Online store · Published", exact=True)).to_be_visible()
+                page.get_by_role("combobox", name="Branch").select_option("dashboard-branch")
+                expect(chart.get_by_text("UGX 5,100", exact=True)).to_be_visible()
+                expect(chart.get_by_text("UGX 8,000", exact=True)).to_have_count(0)
+                expect(page.get_by_text("Online store · Unpublished", exact=True)).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            finally:
+                context.unroute("**/api/platform/dashboard?*", dashboard_fixture)
+            context.route("**/api/platform/dashboard?*", lambda route: route.fulfill(status=503, json={"error": "offline fixture"}))
+            try:
+                page.goto(args.base.rstrip("/") + "/app/dashboard", wait_until="networkidle")
+                expect(page.get_by_text("Local till ledger on this device", exact=True)).to_be_visible()
+                expect(page.get_by_text("Status unavailable offline", exact=False)).to_be_visible()
+            finally:
+                context.unroute("**/api/platform/dashboard?*")
+            print(f"Live dashboard cloud branch selection, channels and paired offline fallback passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

@@ -1,7 +1,7 @@
 import { returnLineId } from "../commerce/sale-returns";
 import type { SaleLine, StockMovement } from "../db";
 
-export function returnReport(movements: StockMovement[], lines: SaleLine[]) {
+export function returnReport(movements: readonly (Pick<StockMovement, "id" | "qty_delta" | "created_at" | "ref_id" | "reason"> & { type: string })[], lines: readonly SaleLine[]) {
   const originals = new Map(lines.map(line=>[line.id,line]));
   const returns = new Map<string,{id:string;created_at:string;total:number;cost:number;reason:string}>();
   for (const move of movements) {

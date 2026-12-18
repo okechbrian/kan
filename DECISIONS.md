@@ -313,3 +313,7 @@ Report cloud transfers involving the authorized till branch, including same-bran
 ### D111 — Step 41.12 branch till cash statement (2026-12-18)
 
 Brian approved the recommended branch till cash scope. Use posted cash tenders and cash movements, with void reversals dated from the stock ledger. Omit a legacy undated void together with its original cash tender and disclose the count. Opening float and counted cash belong to the shift record. Use Uganda dates and the same ledger rows for screen, CSV and print.
+
+### D112 — Step 42 Live Dashboard (2026-12-18)
+
+Brian authorized Step 42. Show the current seven Uganda calendar dates and compare against the preceding seven. Reconcile net sales, completed sales, deduplicated expenses, customer deni, stock alerts and channel state to the selected branch. Signed-in owners can switch eligible business branches. A paired branch can show its local till books when the cloud is unavailable.
