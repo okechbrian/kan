@@ -301,3 +301,7 @@ Attribute completed and voided records to the original seller and Uganda sale da
 #### Step 41.09 Warehouses
 
 Report branch stock movements by location through the selected Uganda business day. Keep till and unassigned stock visible, preserve shortages, and disclose estimated costs. Screen, CSV and print use the same location balances.
+
+#### Step 41.10 Restock queue
+
+Compare branch ledger quantities through the selected Uganda business day with current reorder levels for active products. Include quantities at or below the level, prioritizing zero and negative stock. Screen, CSV and print share the queue.

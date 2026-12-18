@@ -21,7 +21,6 @@ import { purchaseReportCsv, type PurchaseReportRow } from "../../lib/analytics/p
 import { warehouseBalances, type LocationBalance } from "../../lib/commerce/warehouses";
 import { ugandaDate } from "../../lib/commerce/batch-ledger";
 import { returnReport } from "../../lib/analytics/returns";
-import { stockAlerts } from "../../lib/analytics/alerts";
 import {
   accountStatement,
   expensesByCategory,
@@ -67,11 +66,13 @@ export function ReportsPanel() {
   const [staffPeriod, setStaffPeriod] = useState({ from: "", to: "" });
   const warehousesActive = active === "warehouse-overview";
   const [warehouseDate, setWarehouseDate] = useState("");
-  const datedReport = warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const restockActive = active === "warehouse-restock";
+  const [restockDate, setRestockDate] = useState("");
+  const datedReport = restockActive || warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
   const activePeriod = staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
   const setActivePeriod = staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
-  const validPeriod = validSalesPeriod(inventoryActive || warehousesActive
-    ? { from: "", to: warehousesActive ? warehouseDate : inventoryDate } : activePeriod);
+  const validPeriod = validSalesPeriod(inventoryActive || warehousesActive || restockActive
+    ? { from: "", to: restockActive ? restockDate : warehousesActive ? warehouseDate : inventoryDate } : activePeriod);
 
   useEffect(() => {
     async function load() {
@@ -196,9 +197,8 @@ export function ReportsPanel() {
       days,
       statement: accountStatement({ sales, expenses, purchases }),
       voided: sales.filter(row => row.status === "voided"),
-      lowStock: stockAlerts(products),
     };
-  }, [sales, expenses, products, purchases, returns, period]);
+  }, [sales, expenses, purchases, returns, period]);
 
   const transactions = useMemo(
     () => transactionRows(sales, returns, transactionPeriod),
@@ -251,6 +251,21 @@ export function ReportsPanel() {
   }, [warehousesActive, inventoryLedger, products, warehouses, warehouseDate, validPeriod]);
   const warehouseNames = useMemo(() => new Map(warehouses.map(row => [row.id, row.name])), [warehouses]);
   const locationName = (row: LocationBalance) => row.locationId ? warehouseNames.get(row.locationId) ?? "Unknown location" : "Till / unassigned";
+  const restock = useMemo(() => {
+    if (!restockActive || !validPeriod || !inventoryLedger) return [];
+    const quantities = new Map<string, number>();
+    for (const movement of inventoryLedger.movements) {
+      if (inSalesPeriod(movement.created_at, { from: "", to: restockDate })) {
+        quantities.set(movement.product_id, (quantities.get(movement.product_id) ?? 0) + movement.qty_delta);
+      }
+    }
+    return products.filter(product => product.active).map(product => ({
+      id: product.id, name: product.name, unit: product.unit, quantity: quantities.get(product.id) ?? 0,
+      threshold: product.reorder_level ?? 5,
+    })).filter(row => row.quantity <= row.threshold)
+      .sort((a, b) => Number(b.quantity <= 0) - Number(a.quantity <= 0) ||
+        (b.threshold - b.quantity) - (a.threshold - a.quantity) || a.name.localeCompare(b.name));
+  }, [restockActive, validPeriod, inventoryLedger, products, restockDate]);
   const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || warehousesActive && Boolean(warehouseReport.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
   const refunds = useMemo(() => [
     ...returns.map(row => ({ ...row, kind: "Return", posted: row.created_at })),
@@ -299,6 +314,10 @@ export function ReportsPanel() {
       csv = transactionCsv(branchName, transactionPeriod, transactions);
     } else if (customersActive) {
       csv = customerDeniCsv(branchName, customerPeriod, customerRows);
+    } else if (restockActive) {
+      csv = toCsv(["Product", "Unit", "Quantity", "Reorder level", "Priority", "Branch", "As of Uganda date"],
+        restock.map(row => ["Product: " + row.name, row.unit, row.quantity, row.threshold,
+          row.quantity <= 0 ? "Out" : "Low", "Branch: " + branchName, restockDate]));
     } else if (warehousesActive) {
       csv = toCsv(["Location", "Product", "Unit", "Quantity", "Cost UGX", "Cost basis", "Branch", "As of Uganda date"],
         warehouseReport.rows.map(row => ["Location: " + locationName(row), "Product: " + row.name,
@@ -645,18 +664,28 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "warehouse-restock" ? (
-        <DataTable
-          rows={computed.lowStock}
-          rowKey={(a) => a.productId}
-          emptyMessage="No products currently below reorder level."
-          columns={[
-            { key: "name", header: "Product", render: (a) => a.name },
-            { key: "qty", header: "Remaining", align: "right", numeric: true, render: (a) => String(a.quantity) },
-            { key: "level", header: "Priority", render: (a) => a.level.toUpperCase() },
-          ]}
-        />
-      ) : null}
+      {restockActive && (
+        <section className="space-y-4" aria-labelledby="restock-report-heading">
+          <h2 id="restock-report-heading" className="text-xl font-bold">Restock queue</h2>
+          <p className="text-sm">Branch: {branchName} · Uganda date · {restockDate || "All recorded movements"}</p>
+          <p className="text-sm">Ledger quantities are compared with current reorder levels for active products.</p>
+          <label className="block text-sm font-bold print:hidden">As of date
+            <input type="date" className="input mt-1 block min-h-11" value={restockDate}
+              onChange={event => setRestockDate(event.target.value)} />
+          </label>
+          {!validPeriod ? <p role="alert">Choose a valid Uganda date.</p> : <DataTable
+            rows={restock}
+            rowKey={row => row.id}
+            emptyMessage="No active products need restocking for this date. Change the date to review earlier stock."
+            columns={[
+              { key: "name", header: "Product", render: row => row.name },
+              { key: "qty", header: "Remaining", align: "right", render: row => row.quantity + " " + row.unit },
+              { key: "threshold", header: "Reorder level", align: "right", render: row => row.threshold },
+              { key: "level", header: "Priority", render: row => row.quantity <= 0 ? "Out" : "Low" },
+            ]}
+          />}
+        </section>
+      )}
 
       {active === "warehouse-transfers" ? (
         <DataTable

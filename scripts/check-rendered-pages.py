@@ -347,9 +347,9 @@ with sync_playwright() as p:
                         created_at: '2026-12-17T20:59:59Z', qty_delta: 1});
                     const products = tx.objectStore('products');
                     products.put({id: 'inventory-fixture', shop_id: shop, name: 'Inventory fixture', unit: 'pc',
-                        buying_price: 1200, selling_price: 2000, stock_qty: 99});
+                        active: true, reorder_level: 1, buying_price: 1200, selling_price: 2000, stock_qty: 99});
                     products.put({id: 'inventory-short', shop_id: shop, name: 'Shortage fixture', unit: 'pc',
-                        buying_price: 500, selling_price: 800, stock_qty: -1});
+                        active: true, reorder_level: 0, buying_price: 500, selling_price: 800, stock_qty: -1});
                     products.put({id: 'inventory-foreign', shop_id: 'other-branch', name: 'Foreign inventory fixture',
                         unit: 'pc', buying_price: 20000, selling_price: 30000, stock_qty: 10});
                     tx.objectStore('warehouses').put({id: 'inventory-warehouse', shop_id: shop, name: 'Fixture store', active: true});
@@ -651,6 +651,31 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Warehouse location ledger, Uganda cutoff, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Restock queue", exact=True).click()
+            restock = page.get_by_role("region", name="Restock queue", exact=True)
+            restock.get_by_label("As of date", exact=True).fill("2026-12-16")
+            shortage = restock.get_by_role("row").filter(has_text="Shortage fixture")
+            expect(shortage.get_by_role("cell")).to_have_text(["Shortage fixture", "-1 pc", "0", "Out"])
+            expect(restock.get_by_text("Inventory fixture", exact=True)).to_have_count(0)
+            restock.get_by_label("As of date", exact=True).fill("2026-12-17")
+            expect(restock.get_by_role("row").filter(has_text="Inventory fixture").get_by_role("cell")).to_have_text([
+                "Inventory fixture", "1 pc", "1", "Low"
+            ])
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert "Product: Inventory fixture,pc,1,1,Low,Branch: Vertical profile fixture,2026-12-17" in csv
+            assert "Product: Shortage fixture,pc,-1,0,Out" in csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(shortage).to_be_visible()
+                expect(restock.get_by_label("As of date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Restock ledger levels, Uganda cutoff, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
