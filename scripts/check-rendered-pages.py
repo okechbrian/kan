@@ -354,6 +354,9 @@ with sync_playwright() as p:
                     tx.objectStore('batches').put({id: 'inventory-lot', shop_id: shop, product_id: 'inventory-fixture',
                         ledger_tracked: true, unit_cost: 1017, quantity: 77});
                     const stock = tx.objectStore('stock_movements');
+                    stock.put({id: 'posted-void', shop_id: shop, product_id: 'inventory-fixture', type: 'void',
+                        ref_id: 'report-void', created_at: '2026-12-17T21:00:00Z', qty_delta: 1});
+
                     for (const [id, product_id, batch_id, created_at, qty_delta] of [
                         ['inventory-receive', 'inventory-fixture', 'inventory-lot', '2026-12-16T10:00:00Z', 3],
                         ['inventory-sale', 'inventory-fixture', 'inventory-lot', '2026-12-16T20:59:59Z', -1],
@@ -576,6 +579,30 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/purchases?*", purchase_report_fixture)
             print(f"Purchases posted receipts, returns, date filters, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Refunds & voids", exact=True).click()
+            refunds = page.get_by_role("region", name="Refunds & voids", exact=True)
+            refunds.get_by_label("From date", exact=True).fill("2026-12-18")
+            refunds.get_by_label("To date", exact=True).fill("2026-12-18")
+            expect(refunds.get_by_role("row").filter(has_text="report-void")).to_contain_text("UGX 7,000")
+            expect(refunds.get_by_text("ret:report", exact=True)).to_have_count(0)
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert csv.splitlines()[1:] == ["2026-12-18,Ref: report-void,Void,7000,Branch: Vertical profile fixture"]
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(refunds.get_by_text("report-void", exact=True)).to_be_visible()
+                expect(refunds.get_by_label("From date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            refunds.get_by_label("From date", exact=True).fill("2026-12-17")
+            refunds.get_by_label("To date", exact=True).fill("2026-12-17")
+            expect(refunds.get_by_role("row").filter(has_text="ret:report")).to_contain_text("UGX 4,000")
+            expect(refunds.get_by_text("report-void", exact=True)).to_have_count(0)
+            print(f"Refunds and voids posting dates, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

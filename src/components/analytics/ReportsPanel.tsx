@@ -18,6 +18,7 @@ import { transactionRows, transactionCsv } from "../../lib/analytics/transaction
 import { customerDeniCsv, customerDeniRows } from "../../lib/analytics/customer-deni-report";
 import { inventoryReport, inventoryReportCsv } from "../../lib/analytics/inventory-report";
 import { purchaseReportCsv, type PurchaseReportRow } from "../../lib/analytics/purchases-report";
+import { ugandaDate } from "../../lib/commerce/batch-ledger";
 import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
 import {
@@ -58,9 +59,12 @@ export function ReportsPanel() {
   const [purchasePeriod, setPurchasePeriod] = useState({ from: "", to: "" });
   const [purchaseReport, setPurchaseReport] = useState<{ key: string; rows: PurchaseReportRow[]; error: string } | null>(null);
   const purchasesActive = active === "purchase-overview";
-  const datedReport = purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
-  const activePeriod = purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
+  const refundsActive = active === "refund-overview";
+  const [refundPeriod, setRefundPeriod] = useState({ from: "", to: "" });
+  const [voidDates, setVoidDates] = useState<Record<string, string>>({});
+  const datedReport = refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const activePeriod = refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(inventoryActive ? { from: "", to: inventoryDate } : activePeriod);
 
   useEffect(() => {
@@ -105,6 +109,14 @@ export function ReportsPanel() {
       if (!branch) throw new Error("Branch unavailable.");
       setBranchName(branch.name);
       setReturns(returnReport(stockMovements, allLines));
+      const postingDates: Record<string, string> = Object.create(null);
+      for (const movement of stockMovements) {
+        if (movement.type !== "void" || !Number.isFinite(Date.parse(movement.created_at))) continue;
+        if (!postingDates[movement.ref_id] || movement.created_at > postingDates[movement.ref_id]) {
+          postingDates[movement.ref_id] = movement.created_at;
+        }
+      }
+      setVoidDates(postingDates);
       const prodMap = new Map(prodRows.map((p) => [p.id, p]));
       setSales(
         saleRows.map((row) => ({
@@ -222,6 +234,11 @@ export function ReportsPanel() {
     return () => controller.abort();
   }, [purchasesActive, validPeriod, purchasePeriod, purchaseKey]);
   const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
+  const refunds = useMemo(() => [
+    ...returns.map(row => ({ ...row, kind: "Return", posted: row.created_at })),
+    ...computed.voided.map(row => ({ ...row, kind: "Void", posted: voidDates[row.id] ?? "" })),
+  ].filter(row => row.posted ? inSalesPeriod(row.posted, refundPeriod) : !refundPeriod.from && !refundPeriod.to)
+    .sort((a, b) => b.posted.localeCompare(a.posted) || a.id.localeCompare(b.id)), [returns, computed.voided, voidDates, refundPeriod]);
   const dateControls = (
     <>
       <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
@@ -248,8 +265,10 @@ export function ReportsPanel() {
       csv = transactionCsv(branchName, transactionPeriod, transactions);
     } else if (customersActive) {
       csv = customerDeniCsv(branchName, customerPeriod, customerRows);
-    } else if (active === "refund-overview") {
-      csv = toCsv(["Date", "Kind", "Reversed UGX"], [...returns.map(row=>[row.created_at,"Return",row.total]),...computed.voided.map(row=>[row.created_at,"Void",row.total])]);
+    } else if (refundsActive) {
+      csv = toCsv(["Uganda posting date", "Reference", "Type", "Reversed UGX", "Branch"],
+        refunds.map(row => [row.posted ? ugandaDate(row.posted) : "Unknown", "Ref: " + row.id,
+          row.kind, row.total, "Branch: " + branchName]));
     } else if (inventoryActive) {
       csv = inventoryReportCsv(branchName, inventoryDate, inventory.rows);
     } else if (purchasesActive && currentPurchases) {
@@ -511,18 +530,27 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "refund-overview" ? (
-        <DataTable
-          rows={[...returns.map(row=>({...row,kind:"Return"})),...computed.voided.map(row=>({...row,kind:"Void"}))]}
-          rowKey={(v) => v.id}
-          emptyMessage="No voided or refunded sales."
-          columns={[
-            { key: "date", header: "Date", render: (v) => v.created_at.slice(0, 16).replace("T", " ") },
-            { key: "kind", header: "Kind", render: (v) => v.kind },
-            { key: "total", header: "Reversed amount", align: "right", numeric: true, render: (v) => ugx(v.total) },
-          ]}
-        />
-      ) : null}
+      {refundsActive && (
+        <section className="space-y-4" aria-labelledby="refund-report-heading">
+          <h2 id="refund-report-heading" className="text-xl font-bold">Refunds &amp; voids</h2>
+          {dateControls}
+          <p className="text-sm">Uses the reversal posting date. Voids with an unknown posting date appear when both date filters are blank.</p>
+          {validPeriod && <>
+            <StatCard label="Total reversed" value={ugx(refunds.reduce((sum, row) => sum + row.total, 0))} />
+            <DataTable
+              rows={refunds}
+              rowKey={row => row.kind + ":" + row.id}
+              emptyMessage="No returns or voids in this date range. Change the dates to see earlier reversals."
+              columns={[
+                { key: "date", header: "Uganda posting date", render: row => row.posted ? ugandaDate(row.posted) : "Unknown" },
+                { key: "reference", header: "Reference", render: row => <span className="break-all">{row.id}</span> },
+                { key: "kind", header: "Type", render: row => row.kind },
+                { key: "total", header: "Reversed amount", align: "right", numeric: true, render: row => ugx(row.total) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "staff-overview" ? (
         <DataTable

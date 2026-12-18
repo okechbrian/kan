@@ -289,3 +289,7 @@ Use the authorized branch stock ledger through the selected Uganda business day.
 ### D109 Step 41.06 Purchases
 
 Report posted goods receipts and supplier returns by Uganda goods date for the authorized branch. Use recorded receipt and original return costs. Quoted orders, legacy review-only records and supplier payments do not contribute to net goods received. Screen, CSV and print use the same rows.
+
+### D110 Sequential report work, starting with Step 41.07
+
+Brian authorized continuing the plan in order until input is required. Verify and release one substep at a time. The Refunds and voids report uses branch-scoped reversals and Uganda posting dates. Undated legacy voids appear in the unfiltered report only. Existing deferrals carry forward.
