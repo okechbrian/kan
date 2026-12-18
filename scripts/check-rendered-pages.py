@@ -676,6 +676,47 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Restock ledger levels, Uganda cutoff, CSV and print passed at {width}px", flush=True)
+            transfer_shop = page.evaluate("localStorage.getItem('duuka_shop_id')")
+            def transfer_report_fixture(route):
+                query = parse_qs(urlparse(route.request.url).query)
+                assert query["shop"] == [transfer_shop] and query["report"] == ["transfers"]
+                rows = [
+                    {"id": "transfer-report", "day": "2026-12-17", "from": "Vertical profile fixture",
+                     "to": "Fixture destination", "status": "Received", "items": 2},
+                    {"id": "transfer-earlier", "day": "2026-12-16", "from": "Fixture source",
+                     "to": "Vertical profile fixture", "status": "Cancelled", "items": 1},
+                ]
+                route.fulfill(json={"rows": [row for row in rows if
+                    query.get("dateFrom", [""])[0] <= row["day"] <= query.get("dateTo", ["9999-12-31"])[0]]})
+            context.route("**/api/platform/transfers?*", transfer_report_fixture)
+            try:
+                page.get_by_role("tab", name="Stock transfers", exact=True).click()
+                transfers = page.get_by_role("region", name="Stock transfers", exact=True)
+                transfers.get_by_label("From date", exact=True).fill("2026-12-17")
+                transfers.get_by_label("To date", exact=True).fill("2026-12-17")
+                transfer = transfers.get_by_role("row").filter(has_text="transfer-report")
+                expect(transfer.get_by_role("cell")).to_have_text([
+                    "2026-12-17", "transfer-report", "Vertical profile fixture", "Fixture destination", "Received", "2"
+                ])
+                expect(transfers.get_by_text("transfer-earlier", exact=True)).to_have_count(0)
+                with page.expect_download() as download:
+                    page.get_by_role("button", name="Export CSV", exact=True).click()
+                csv = download.value.path().read_text(encoding="utf-8")
+                assert csv.splitlines()[1:] == [
+                    "2026-12-17,Ref: transfer-report,Source: Vertical profile fixture,Destination: Fixture destination,Received,2,Branch: Vertical profile fixture"
+                ], csv
+                page.evaluate("window.reportPrinted = false")
+                page.get_by_role("button", name="Print", exact=True).click()
+                assert page.evaluate("window.reportPrinted")
+                page.emulate_media(media="print")
+                try:
+                    expect(transfer).to_be_visible()
+                    expect(transfers.get_by_label("From date", exact=True)).to_be_hidden()
+                finally:
+                    page.emulate_media(media="screen")
+            finally:
+                context.unroute("**/api/platform/transfers?*", transfer_report_fixture)
+            print(f"Branch transfers, Uganda date filters, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

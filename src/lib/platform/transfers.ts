@@ -1,3 +1,6 @@
+import { ugandaDate } from "../commerce/batch-ledger";
+import { validSalesPeriod } from "../analytics/sales-report";
+import type { TransferReportRow } from "../analytics/transfers-report";
 import {randomUUID} from "node:crypto";
 import {Prisma,type PrismaClient} from "@prisma/client";
 import {authenticateTillActor} from "../till-auth";
@@ -12,7 +15,7 @@ function fail(message:string,status=409):never{throw new PlatformError(message,s
 function count(n:number){if(!Number.isSafeInteger(n)||n < -2147483648||n>2147483647)fail("stock_out_of_range");return n;}
 async function owner(tx:Tx,ctx:SessionContext,token:string){
  const session=await tx.session.findUnique({where:{token_hash:hashSecret(token)}}),account=await tx.account.findUnique({where:{id:ctx.accountId}});
- if(!session||session.account_id!==ctx.accountId||session.expires_at.getTime()<=Date.now()||!account?.active||account.role!=="owner"||account.business_id!==ctx.businessId||ctx.role!=="owner")fail("owner_session_required",401);
+ if(!session||session.account_id!==ctx.accountId||session.revoked_at||session.expires_at.getTime()<=Date.now()||!account?.active||account.role!=="owner"||account.business_id!==ctx.businessId||ctx.role!=="owner")fail("owner_session_required",401);
 }
 async function audit(tx:Tx,ctx:SessionContext,id:string,action:string){await tx.auditEvent.create({data:{id:randomUUID(),business_id:ctx.businessId,account_id:ctx.accountId,action:`stock.transfer.${action}`,target_type:"stock_transfer",target_id:id}});}
 async function project(tx:Tx,shopId:string,productIds:string[],batchIds:string[]){
@@ -92,6 +95,32 @@ export async function readTransferData(db:PrismaClient,ctx:SessionContext,token:
  if(ctx.role!=="owner")fail("owner_only",403);
  return db.$transaction(async tx=>{await owner(tx,ctx,token);
   const shops=await tx.shop.findMany({where:{business_id:ctx.businessId},select:{id:true,name:true,active:true}}),from=query.get('from'),to=query.get('to');
+  if (query.get("report") === "transfers") {
+    const shopId = query.get("shop") ?? "";
+    if (!shops.some(shop => shop.id === shopId && shop.active)) fail("branch_not_found", 404);
+    const fromDay = query.get("dateFrom") ?? "", toDay = query.get("dateTo") ?? "";
+    if (!validSalesPeriod({ from: fromDay, to: toDay })) fail("invalid_transfer_report_dates", 400);
+    const rows = await tx.stockTransfer.findMany({
+      where: { business_id: ctx.businessId, OR: [{ from_shop_id: shopId }, { to_shop_id: shopId }],
+        created_at: {
+          ...(fromDay ? { gte: new Date(fromDay + "T00:00:00+03:00") } : {}),
+          ...(toDay ? { lte: new Date(toDay + "T23:59:59.999+03:00") } : {}),
+        },
+      },
+      orderBy: [{ created_at: "desc" }, { id: "asc" }],
+      take: 1001,
+    });
+    if (rows.length > 1000) fail("Choose a shorter date range to report at most 1,000 transfers.", 422);
+    const names = new Map(shops.map(shop => [shop.id, shop.name]));
+    return { rows: rows.map((row): TransferReportRow => {
+      const manifest = Array.isArray(row.lines) ? null : transferManifest(row.lines);
+      const status = { pending: "Draft", dispatched: "In transit", completed: "Received", cancelled: "Cancelled" };
+      return { id: row.id, day: ugandaDate(row.created_at),
+        from: names.get(row.from_shop_id) ?? "Unknown branch", to: names.get(row.to_shop_id) ?? "Unknown branch",
+        status: manifest ? status[row.status as keyof typeof status] ?? "Unknown" : "Legacy record",
+        items: manifest?.draft.lines.length ?? (Array.isArray(row.lines) ? row.lines.length : 0) };
+    }) };
+  }
   for(const id of [from,to])if(id&&!shops.some(s=>s.id===id))fail("branch_not_found",404);
   const selected=[from,to].filter((id):id is string=>!!id),q=(query.get('q')??'').slice(0,80);
   const cursor=query.get('cursor'),state=query.get('state')??'all';if(!['all','open','pending','dispatched','completed','cancelled'].includes(state))fail('invalid_state',400);if(cursor){const previous=await tx.stockTransfer.findUnique({where:{id:cursor}});if(!previous||previous.business_id!==ctx.businessId)fail('transfer_not_found',404);}

@@ -305,3 +305,7 @@ Report branch stock movements by location through the selected Uganda business d
 #### Step 41.10 Restock queue
 
 Compare branch ledger quantities through the selected Uganda business day with current reorder levels for active products. Include quantities at or below the level, prioritizing zero and negative stock. Screen, CSV and print share the queue.
+
+#### Step 41.11 Stock transfers
+
+Report cloud transfers involving the authorized till branch, including same-branch location moves once. Filter on Uganda creation dates and show the latest status and product-line count. Screen, CSV and print share the same rows.

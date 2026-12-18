@@ -4,7 +4,7 @@ import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
-import { db, type Batch, type StockMovement, type Customer, type DeniLedger, type ExpenseRecord, type Product, type PurchaseRecord, type StockTransfer, type User, type Warehouse } from "../../lib/db";
+import { db, type Batch, type StockMovement, type Customer, type DeniLedger, type ExpenseRecord, type Product, type PurchaseRecord, type User, type Warehouse } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import {
   averageBasket,
@@ -20,6 +20,7 @@ import { inventoryReport, inventoryReportCsv } from "../../lib/analytics/invento
 import { purchaseReportCsv, type PurchaseReportRow } from "../../lib/analytics/purchases-report";
 import { warehouseBalances, type LocationBalance } from "../../lib/commerce/warehouses";
 import { ugandaDate } from "../../lib/commerce/batch-ledger";
+import { transferReportCsv, type TransferReportRow } from "../../lib/analytics/transfers-report";
 import { returnReport } from "../../lib/analytics/returns";
 import {
   accountStatement,
@@ -44,7 +45,6 @@ export function ReportsPanel() {
   const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [transfers, setTransfers] = useState<StockTransfer[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [branchName, setBranchName] = useState("");
@@ -68,9 +68,12 @@ export function ReportsPanel() {
   const [warehouseDate, setWarehouseDate] = useState("");
   const restockActive = active === "warehouse-restock";
   const [restockDate, setRestockDate] = useState("");
-  const datedReport = restockActive || warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
-  const activePeriod = staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
+  const transfersActive = active === "warehouse-transfers";
+  const [transferPeriod, setTransferPeriod] = useState({ from: "", to: "" });
+  const [transferReport, setTransferReport] = useState<{ key: string; rows: TransferReportRow[]; error: string } | null>(null);
+  const datedReport = transfersActive || restockActive || warehousesActive || staffActive || refundsActive || purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const activePeriod = transfersActive ? transferPeriod : staffActive ? staffPeriod : refundsActive ? refundPeriod : purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = transfersActive ? setTransferPeriod : staffActive ? setStaffPeriod : refundsActive ? setRefundPeriod : purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(inventoryActive || warehousesActive || restockActive
     ? { from: "", to: restockActive ? restockDate : warehousesActive ? warehouseDate : inventoryDate } : activePeriod);
 
@@ -82,7 +85,6 @@ export function ReportsPanel() {
         [expRows, cashMoves],
         purRows,
         userRows,
-        trRows,
       ] = await Promise.all([
         db.transaction("r", [db.shops, db.sales, db.tenders, db.sale_lines, db.stock_movements, db.products, db.batches, db.warehouses], async () => {
           const [branch, saleRows, stockMovements, prodRows, batchRows, whRows] = await Promise.all([
@@ -110,7 +112,6 @@ export function ReportsPanel() {
         ])),
         ownerRows(db.purchases, false, "view_reports"),
         ownerRows(db.users, false, "view_reports"),
-        ownerRows(db.stock_transfers, false, "view_reports"),
       ]);
 
       if (!branch) throw new Error("Branch unavailable.");
@@ -167,7 +168,6 @@ export function ReportsPanel() {
       setPurchases(purRows);
       setUsers(userRows);
       setWarehouses(whRows);
-      setTransfers(trRows);
       setLoading(false);
     }
     void load().catch(() => {
@@ -266,7 +266,30 @@ export function ReportsPanel() {
       .sort((a, b) => Number(b.quantity <= 0) - Number(a.quantity <= 0) ||
         (b.threshold - b.quantity) - (a.threshold - a.quantity) || a.name.localeCompare(b.name));
   }, [restockActive, validPeriod, inventoryLedger, products, restockDate]);
-  const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || warehousesActive && Boolean(warehouseReport.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
+  const transferKey = transferPeriod.from + ":" + transferPeriod.to;
+  const currentTransfers = transferReport?.key === transferKey ? transferReport : null;
+  useEffect(() => {
+    if (!transfersActive || !validPeriod) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    async function loadTransfers() {
+      try {
+        const actor = await permissionContext("view_reports", inventoryLedger?.shopId);
+        const query = new URLSearchParams({ shop: actor.shopId, report: "transfers",
+          dateFrom: transferPeriod.from, dateTo: transferPeriod.to });
+        const response = await fetch("/api/platform/transfers?" + query, { signal, cache: "no-store" });
+        const body = await response.json();
+        if (!response.ok) throw new Error(response.status === 422 ? body.error : "Connect and sign in as owner to load transfers.");
+        if (!signal.aborted) setTransferReport({ key: transferKey, rows: body.rows, error: "" });
+      } catch (error) {
+        if (!signal.aborted) setTransferReport({ key: transferKey, rows: [],
+          error: error instanceof Error ? error.message : "Transfers could not be loaded." });
+      }
+    }
+    void loadTransfers();
+    return () => controller.abort();
+  }, [transfersActive, validPeriod, transferPeriod, transferKey, inventoryLedger]);
+  const reportUnavailable = transfersActive && (!currentTransfers || Boolean(currentTransfers.error)) || datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || warehousesActive && Boolean(warehouseReport.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
   const refunds = useMemo(() => [
     ...returns.map(row => ({ ...row, kind: "Return", posted: row.created_at })),
     ...computed.voided.map(row => ({ ...row, kind: "Void", posted: voidDates[row.id] ?? "" })),
@@ -314,6 +337,8 @@ export function ReportsPanel() {
       csv = transactionCsv(branchName, transactionPeriod, transactions);
     } else if (customersActive) {
       csv = customerDeniCsv(branchName, customerPeriod, customerRows);
+    } else if (transfersActive && currentTransfers) {
+      csv = transferReportCsv(branchName, currentTransfers.rows);
     } else if (restockActive) {
       csv = toCsv(["Product", "Unit", "Quantity", "Reorder level", "Priority", "Branch", "As of Uganda date"],
         restock.map(row => ["Product: " + row.name, row.unit, row.quantity, row.threshold,
@@ -687,18 +712,28 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "warehouse-transfers" ? (
-        <DataTable
-          rows={transfers}
-          rowKey={(t) => t.id}
-          emptyMessage="No inter-branch stock transfers recorded."
-          columns={[
-            { key: "date", header: "Date", render: (t) => t.created_at.slice(0, 10) },
-            { key: "lines", header: "Items", align: "right", numeric: true, render: (t) => String(t.lines.length) },
-            { key: "status", header: "Status", render: (t) => t.status },
-          ]}
-        />
-      ) : null}
+      {transfersActive && (
+        <section className="space-y-4" aria-labelledby="transfer-report-heading">
+          <h2 id="transfer-report-heading" className="text-xl font-bold">Stock transfers</h2>
+          {dateControls}
+          <p className="text-sm">Filters use the Uganda date the transfer was created. Status shows its latest recorded state.</p>
+          {validPeriod && !currentTransfers && <p role="status">Loading stock transfers…</p>}
+          {validPeriod && currentTransfers?.error && <p role="alert">{currentTransfers.error}</p>}
+          {validPeriod && currentTransfers && !currentTransfers.error && <DataTable
+            rows={currentTransfers.rows}
+            rowKey={row => row.id}
+            emptyMessage="No transfers for this branch and date range. Change the dates to see earlier transfers."
+            columns={[
+              { key: "day", header: "Created", render: row => row.day },
+              { key: "reference", header: "Reference", render: row => <span className="break-all">{row.id}</span> },
+              { key: "from", header: "Source", render: row => row.from },
+              { key: "to", header: "Destination", render: row => row.to },
+              { key: "state", header: "Status", render: row => row.status },
+              { key: "lines", header: "Product lines", align: "right", render: row => row.items },
+            ]}
+          />}
+        </section>
+      )}
 
       {active === "view-statement" ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
