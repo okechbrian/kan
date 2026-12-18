@@ -281,3 +281,7 @@ Use the authorized till branch and Uganda dates. Group expenses by category, cou
 ### D107 Hosted PostgreSQL only
 
 Brian requires a cloud database for all environments. Use Neon for PostgreSQL and synthetic data in a dedicated non-production test target. Docker and locally hosted PostgreSQL are excluded from the KAN workflow. Offline IndexedDB and sync remain part of the till.
+
+### D108 Step 41.05 Inventory valuation
+
+Use the authorized branch stock ledger through the selected Uganda business day. Preserve negative quantities. Use recorded lot costs and label estimated unallocated costs. Retail estimates use current catalogue prices. Screen, CSV and print use the same rows. Existing deferrals carry forward.

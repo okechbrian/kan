@@ -328,7 +328,7 @@ with sync_playwright() as p:
                 open.onerror = () => reject(open.error);
                 open.onsuccess = () => {
                     const connection = open.result;
-                    const tx = connection.transaction(['sales', 'sale_lines', 'tenders', 'stock_movements'], 'readwrite');
+                    const tx = connection.transaction(['sales', 'sale_lines', 'tenders', 'stock_movements', 'products', 'batches'], 'readwrite');
                     const shop = localStorage.getItem('duuka_shop_id');
                     const sales = tx.objectStore('sales');
                     for (const [id, branch, at, total, status] of [
@@ -344,6 +344,22 @@ with sync_playwright() as p:
                     tx.objectStore('stock_movements').put({id: 'ret:report:report-line', shop_id: shop,
                         product_id: 'fixture-item', ref_id: 'report-sale', type: 'sale_return',
                         created_at: '2026-12-17T20:59:59Z', qty_delta: 1});
+                    const products = tx.objectStore('products');
+                    products.put({id: 'inventory-fixture', shop_id: shop, name: 'Inventory fixture', unit: 'pc',
+                        buying_price: 1200, selling_price: 2000, stock_qty: 99});
+                    products.put({id: 'inventory-short', shop_id: shop, name: 'Shortage fixture', unit: 'pc',
+                        buying_price: 500, selling_price: 800, stock_qty: -1});
+                    products.put({id: 'inventory-foreign', shop_id: 'other-branch', name: 'Foreign inventory fixture',
+                        unit: 'pc', buying_price: 20000, selling_price: 30000, stock_qty: 10});
+                    tx.objectStore('batches').put({id: 'inventory-lot', shop_id: shop, product_id: 'inventory-fixture',
+                        ledger_tracked: true, unit_cost: 1017, quantity: 77});
+                    const stock = tx.objectStore('stock_movements');
+                    for (const [id, product_id, batch_id, created_at, qty_delta] of [
+                        ['inventory-receive', 'inventory-fixture', 'inventory-lot', '2026-12-16T10:00:00Z', 3],
+                        ['inventory-sale', 'inventory-fixture', 'inventory-lot', '2026-12-16T20:59:59Z', -1],
+                        ['inventory-after', 'inventory-fixture', 'inventory-lot', '2026-12-16T21:00:00Z', -1],
+                        ['inventory-short-move', 'inventory-short', null, '2026-12-16T20:59:59Z', -1],
+                    ]) stock.put({id, shop_id: shop, product_id, batch_id, created_at, qty_delta});
                     tx.oncomplete = () => { connection.close(); resolve(); };
                     tx.onerror = () => { connection.close(); reject(tx.error); };
                 };
@@ -493,6 +509,30 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Expenses deduplication, branch scope, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Inventory valuation", exact=True).click()
+            inventory = page.get_by_role("region", name="Inventory valuation", exact=True)
+            inventory.get_by_label("As of date", exact=True).fill("2026-12-16")
+            lot_row = inventory.get_by_role("row").filter(has_text="Inventory fixture")
+            expect(lot_row.get_by_role("cell")).to_have_text([
+                "Inventory fixture", "2 pc", "UGX 2,034", "UGX 4,000", "Recorded lots"
+            ])
+            expect(inventory.get_by_role("row").filter(has_text="Shortage fixture")).to_contain_text("Includes estimates")
+            expect(inventory.get_by_text("Foreign inventory fixture", exact=True)).to_have_count(0)
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert "Product: Inventory fixture,pc,2,2034,4000,Recorded lots,Branch: Vertical profile fixture,2026-12-16" in csv
+            assert "Product: Shortage fixture,pc,-1,-500,-800,Includes estimates" in csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(lot_row).to_be_visible()
+                expect(inventory.get_by_label("As of date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Inventory ledger, lot costs, date cutoff, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

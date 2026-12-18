@@ -4,7 +4,7 @@ import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
-import { db, type Customer, type DeniLedger, type ExpenseRecord, type Product, type PurchaseRecord, type StockTransfer, type User, type Warehouse } from "../../lib/db";
+import { db, type Batch, type StockMovement, type Customer, type DeniLedger, type ExpenseRecord, type Product, type PurchaseRecord, type StockTransfer, type User, type Warehouse } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import {
   averageBasket,
@@ -16,12 +16,12 @@ import {
 import { salesReportDays, salesReportCsv, inSalesPeriod, validSalesPeriod } from "../../lib/analytics/sales-report";
 import { transactionRows, transactionCsv } from "../../lib/analytics/transactions-report";
 import { customerDeniCsv, customerDeniRows } from "../../lib/analytics/customer-deni-report";
+import { inventoryReport, inventoryReportCsv } from "../../lib/analytics/inventory-report";
 import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
 import {
   accountStatement,
   expensesByCategory,
-  inventoryValuation,
   REPORT_KEYS,
   toCsv,
   type ReportKey,
@@ -36,6 +36,8 @@ export function ReportsPanel() {
   const [deniLedger, setDeniLedger] = useState<DeniLedger[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [inventoryLedger, setInventoryLedger] = useState<{shopId: string; batches: Batch[]; movements: StockMovement[]} | null>(null);
+  const [inventoryDate, setInventoryDate] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -51,35 +53,37 @@ export function ReportsPanel() {
   const customersActive = active === "customer-overview";
   const [expensePeriod, setExpensePeriod] = useState({ from: "", to: "" });
   const expensesActive = active === "expense-overview";
-  const datedReport = active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const inventoryActive = active === "inventory-overview";
+  const datedReport = inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
   const activePeriod = expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
   const setActivePeriod = expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
-  const validPeriod = validSalesPeriod(activePeriod);
+  const validPeriod = validSalesPeriod(inventoryActive ? { from: "", to: inventoryDate } : activePeriod);
 
   useEffect(() => {
     async function load() {
       const actor = await permissionContext("view_reports");
-      const [{ branch, saleRows, allTenders, allLines, stockMovements },
+      const [{ branch, saleRows, allTenders, allLines, stockMovements, prodRows, batchRows, whRows },
         [custRows, deniRows],
         [expRows, cashMoves],
-        prodRows,
         purRows,
         userRows,
-        whRows,
         trRows,
       ] = await Promise.all([
-        db.transaction("r", [db.shops, db.sales, db.tenders, db.sale_lines, db.stock_movements], async () => {
-          const [branch, saleRows, stockMovements] = await Promise.all([
+        db.transaction("r", [db.shops, db.sales, db.tenders, db.sale_lines, db.stock_movements, db.products, db.batches, db.warehouses], async () => {
+          const [branch, saleRows, stockMovements, prodRows, batchRows, whRows] = await Promise.all([
             db.shops.get(actor.shopId),
             db.sales.where("shop_id").equals(actor.shopId).toArray(),
             db.stock_movements.where("shop_id").equals(actor.shopId).toArray(),
+            db.products.where("shop_id").equals(actor.shopId).toArray(),
+            db.batches.where("shop_id").equals(actor.shopId).toArray(),
+            db.warehouses.where("shop_id").equals(actor.shopId).toArray(),
           ]);
           const ids = saleRows.map(row => row.id);
           const [allTenders, allLines] = await Promise.all([
             db.tenders.where("sale_id").anyOf(ids).toArray(),
             db.sale_lines.where("sale_id").anyOf(ids).toArray(),
           ]);
-          return { branch, saleRows, allTenders, allLines, stockMovements };
+          return { branch, saleRows, allTenders, allLines, stockMovements, prodRows, batchRows, whRows };
         }),
         db.transaction("r", [db.customers, db.deni_ledger], () => Promise.all([
           db.customers.where("shop_id").equals(actor.shopId).toArray(),
@@ -89,10 +93,8 @@ export function ReportsPanel() {
           db.expenses.where("shop_id").equals(actor.shopId).toArray(),
           db.cash_movements.where("shop_id").equals(actor.shopId).toArray(),
         ])),
-        ownerRows(db.products, false, "view_reports"),
         ownerRows(db.purchases, false, "view_reports"),
         ownerRows(db.users, false, "view_reports"),
-        ownerRows(db.warehouses, false, "view_reports"),
         ownerRows(db.stock_transfers, false, "view_reports"),
       ]);
 
@@ -137,6 +139,7 @@ export function ReportsPanel() {
       setCustomers(custRows);
       setDeniLedger(deniRows);
       setProducts(prodRows);
+      setInventoryLedger({ shopId: actor.shopId, batches: batchRows, movements: stockMovements });
       setPurchases(purRows);
       setUsers(userRows);
       setWarehouses(whRows);
@@ -168,7 +171,6 @@ export function ReportsPanel() {
       topProducts: productPerformance(periodSales),
       profit: profitEstimate(periodSales, totalExp) - returnedValue + returnedCost,
       days,
-      valuation: inventoryValuation(products),
       statement: accountStatement({ sales, expenses, purchases }),
       voided: sales.filter(row => row.status === "voided"),
       lowStock: stockAlerts(products),
@@ -184,6 +186,16 @@ export function ReportsPanel() {
     () => expensesByCategory(expenses.filter(row => inSalesPeriod(row.incurred_at, expensePeriod))),
     [expenses, expensePeriod],
   );
+  const inventory = useMemo(() => {
+    if (!inventoryActive || !inventoryLedger || !validPeriod) return { rows: [], error: "" };
+    try {
+      return { rows: inventoryReport(inventoryLedger.shopId, products, inventoryLedger.batches, warehouses,
+        inventoryLedger.movements, inventoryDate), error: "" };
+    } catch {
+      return { rows: [], error: "Inventory ledger could not be reconciled. Review stock and lot references." };
+    }
+  }, [inventoryActive, inventoryLedger, products, warehouses, inventoryDate, validPeriod]);
+  const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error);
   const dateControls = (
     <>
       <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
@@ -202,7 +214,7 @@ export function ReportsPanel() {
   );
 
   function exportActiveCsv() {
-    if (datedReport && !validPeriod) return;
+    if (reportUnavailable) return;
     let csv = "";
     if (active === "sales-report") {
       csv = salesReportCsv(branchName, period, computed.days);
@@ -212,11 +224,8 @@ export function ReportsPanel() {
       csv = customerDeniCsv(branchName, customerPeriod, customerRows);
     } else if (active === "refund-overview") {
       csv = toCsv(["Date", "Kind", "Reversed UGX"], [...returns.map(row=>[row.created_at,"Return",row.total]),...computed.voided.map(row=>[row.created_at,"Void",row.total])]);
-    } else if (active === "inventory-overview") {
-      csv = toCsv(
-        ["Product", "Qty", "Buy UGX", "Sell UGX"],
-        products.map((p) => [p.name, p.stock_qty, p.buying_price, p.selling_price]),
-      );
+    } else if (inventoryActive) {
+      csv = inventoryReportCsv(branchName, inventoryDate, inventory.rows);
     } else if (expensesActive) {
       csv = toCsv(["Category", "Entries", "Total UGX", "Branch", "From Uganda date", "To Uganda date"],
         expenseCategories.map(row => ["Category: " + row.category, row.count, row.total,
@@ -265,13 +274,13 @@ export function ReportsPanel() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={exportActiveCsv} disabled={datedReport && !validPeriod} className="btn-secondary gap-1.5 text-xs">
+          <button type="button" onClick={exportActiveCsv} disabled={reportUnavailable} className="btn-secondary gap-1.5 text-xs">
             <Download className="h-4 w-4" aria-hidden="true" />
             Export CSV
           </button>
           <button
             type="button"
-            disabled={datedReport && !validPeriod}
+            disabled={reportUnavailable}
             onClick={() => window.print()}
             className="btn-primary gap-1.5 text-xs"
           >
@@ -417,26 +426,37 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "inventory-overview" ? (
-        <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <StatCard label="Total units in stock" value={String(computed.valuation.totalUnits)} />
-            <StatCard label="Stock value (cost)" value={ugx(computed.valuation.costValue)} />
-            <StatCard label="Stock value (retail)" value={ugx(computed.valuation.retailValue)} />
-          </div>
-          <DataTable
-            rows={products}
-            rowKey={(p) => p.id}
-            emptyMessage="No inventory items yet."
-            columns={[
-              { key: "name", header: "Product", render: (p) => p.name },
-              { key: "qty", header: "Qty", align: "right", numeric: true, render: (p) => String(p.stock_qty) },
-              { key: "buy", header: "Buy", align: "right", numeric: true, render: (p) => ugx(p.buying_price) },
-              { key: "sell", header: "Sell", align: "right", numeric: true, render: (p) => ugx(p.selling_price) },
-            ]}
-          />
-        </div>
-      ) : null}
+      {inventoryActive && (
+        <section className="space-y-4" aria-labelledby="inventory-report-heading">
+          <h2 id="inventory-report-heading" className="text-xl font-bold">Inventory valuation</h2>
+          <p className="text-sm">Branch: {branchName} · Uganda date · {inventoryDate || "All recorded movements"}</p>
+          <label className="block text-sm font-bold print:hidden">As of date
+            <input type="date" className="input mt-1 block min-h-11" value={inventoryDate}
+              onChange={event => setInventoryDate(event.target.value)} />
+          </label>
+          {!validPeriod && <p role="alert">Choose a valid Uganda date.</p>}
+          {inventory.error && <p role="alert">{inventory.error}</p>}
+          {!reportUnavailable && <>
+            <p className="text-sm">Quantities include shortages. Unallocated stock uses estimated cost. Retail value uses current prices.</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <StatCard label="Stock value (cost)" value={ugx(inventory.rows.reduce((sum, row) => sum + row.cost, 0))} />
+              <StatCard label="Stock value (retail)" value={ugx(inventory.rows.reduce((sum, row) => sum + row.retail, 0))} />
+            </div>
+            <DataTable
+              rows={inventory.rows}
+              rowKey={row => row.id}
+              emptyMessage="Add products and record stock movements at the till."
+              columns={[
+                { key: "name", header: "Product", render: row => row.name },
+                { key: "qty", header: "Quantity", align: "right", render: row => row.quantity + " " + row.unit },
+                { key: "cost", header: "Cost value", align: "right", render: row => ugx(row.cost) },
+                { key: "retail", header: "Retail value", align: "right", render: row => ugx(row.retail) },
+                { key: "basis", header: "Cost basis", render: row => row.estimated ? "Includes estimates" : "Recorded lots" },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "purchase-overview" ? (
         <DataTable
