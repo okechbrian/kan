@@ -49,9 +49,11 @@ export function ReportsPanel() {
   const transactionsActive = active === "transaction-overview";
   const [customerPeriod, setCustomerPeriod] = useState({ from: "", to: "" });
   const customersActive = active === "customer-overview";
-  const datedReport = active === "sales-report" || transactionsActive || customersActive;
-  const activePeriod = customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
+  const [expensePeriod, setExpensePeriod] = useState({ from: "", to: "" });
+  const expensesActive = active === "expense-overview";
+  const datedReport = active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const activePeriod = expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(activePeriod);
 
   useEffect(() => {
@@ -59,8 +61,7 @@ export function ReportsPanel() {
       const actor = await permissionContext("view_reports");
       const [{ branch, saleRows, allTenders, allLines, stockMovements },
         [custRows, deniRows],
-        expRows,
-        cashMoves,
+        [expRows, cashMoves],
         prodRows,
         purRows,
         userRows,
@@ -84,8 +85,10 @@ export function ReportsPanel() {
           db.customers.where("shop_id").equals(actor.shopId).toArray(),
           db.deni_ledger.where("shop_id").equals(actor.shopId).toArray(),
         ])),
-        ownerRows(db.expenses, false, "view_reports"),
-        ownerRows(db.cash_movements, false, "view_reports"),
+        db.transaction("r", [db.expenses, db.cash_movements], () => Promise.all([
+          db.expenses.where("shop_id").equals(actor.shopId).toArray(),
+          db.cash_movements.where("shop_id").equals(actor.shopId).toArray(),
+        ])),
         ownerRows(db.products, false, "view_reports"),
         ownerRows(db.purchases, false, "view_reports"),
         ownerRows(db.users, false, "view_reports"),
@@ -118,8 +121,9 @@ export function ReportsPanel() {
             })),
         })),
       );
+      const expenseIds = new Set(expRows.map(expense => expense.id));
       const cashExpenses: ExpenseRecord[] = cashMoves
-        .filter((m) => m.type === "expense" && !expRows.some((expense) => expense.id === m.id))
+        .filter((m) => m.type === "expense" && !expenseIds.has(m.id))
         .map((m) => ({
           id: m.id,
           shop_id: m.shop_id,
@@ -165,7 +169,6 @@ export function ReportsPanel() {
       profit: profitEstimate(periodSales, totalExp) - returnedValue + returnedCost,
       days,
       valuation: inventoryValuation(products),
-      expCats: expensesByCategory(expenses),
       statement: accountStatement({ sales, expenses, purchases }),
       voided: sales.filter(row => row.status === "voided"),
       lowStock: stockAlerts(products),
@@ -177,6 +180,10 @@ export function ReportsPanel() {
     [sales, returns, transactionPeriod],
   );
   const customerRows = useMemo(() => customerDeniRows(customers, deniLedger, customerPeriod), [customers, deniLedger, customerPeriod]);
+  const expenseCategories = useMemo(
+    () => expensesByCategory(expenses.filter(row => inSalesPeriod(row.incurred_at, expensePeriod))),
+    [expenses, expensePeriod],
+  );
   const dateControls = (
     <>
       <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
@@ -210,11 +217,10 @@ export function ReportsPanel() {
         ["Product", "Qty", "Buy UGX", "Sell UGX"],
         products.map((p) => [p.name, p.stock_qty, p.buying_price, p.selling_price]),
       );
-    } else if (active === "expense-overview") {
-      csv = toCsv(
-        ["Category", "Entries", "Total UGX"],
-        computed.expCats.map((c) => [c.category, c.count, c.total]),
-      );
+    } else if (expensesActive) {
+      csv = toCsv(["Category", "Entries", "Total UGX", "Branch", "From Uganda date", "To Uganda date"],
+        expenseCategories.map(row => ["Category: " + row.category, row.count, row.total,
+          "Branch: " + branchName, expensePeriod.from, expensePeriod.to]));
     } else {
       csv = toCsv(
         ["Metric", "Value UGX"],
@@ -391,18 +397,25 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "expense-overview" ? (
-        <DataTable
-          rows={computed.expCats}
-          rowKey={(c) => c.category}
-          emptyMessage="No expenses recorded yet."
-          columns={[
-            { key: "cat", header: "Category", render: (c) => c.category },
-            { key: "count", header: "Entries", align: "right", numeric: true, render: (c) => String(c.count) },
-            { key: "total", header: "Total", align: "right", numeric: true, render: (c) => ugx(c.total) },
-          ]}
-        />
-      ) : null}
+      {expensesActive && (
+        <section className="space-y-4" aria-labelledby="expense-report-heading">
+          <h2 id="expense-report-heading" className="text-xl font-bold">Expenses</h2>
+          {dateControls}
+          {validPeriod && <>
+            <StatCard label="Total expenses" value={ugx(expenseCategories.reduce((sum, row) => sum + row.total, 0))} />
+            <DataTable
+              rows={expenseCategories}
+              rowKey={row => row.category}
+              emptyMessage="No expenses in this date range. Change the dates or record an expense at the till."
+              columns={[
+                { key: "cat", header: "Category", render: row => row.category },
+                { key: "count", header: "Entries", align: "right", numeric: true, render: row => String(row.count) },
+                { key: "total", header: "Total", align: "right", numeric: true, render: row => ugx(row.total) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "inventory-overview" ? (
         <div className="space-y-4">

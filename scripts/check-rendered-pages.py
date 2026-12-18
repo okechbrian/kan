@@ -353,7 +353,7 @@ with sync_playwright() as p:
                 open.onerror = () => reject(open.error);
                 open.onsuccess = () => {
                     const connection = open.result;
-                    const tx = connection.transaction(['customers', 'deni_ledger'], 'readwrite');
+                    const tx = connection.transaction(['customers', 'deni_ledger', 'expenses', 'cash_movements'], 'readwrite');
                     const shop = localStorage.getItem('duuka_shop_id');
                     tx.objectStore('customers').put({id: 'report-customer', shop_id: shop, name: 'Deni fixture', balance: 90000});
                     tx.objectStore('customers').put({id: 'foreign-customer', shop_id: 'other-branch', name: 'Foreign deni fixture'});
@@ -367,6 +367,18 @@ with sync_playwright() as p:
                         ['foreign', 'other-branch', '2026-12-17T10:00:00Z', 'sale_credit', 99000],
                     ]) tx.objectStore('deni_ledger').put({id: 'report-deni-' + id, shop_id: branch,
                         customer_id: 'report-customer', created_at, type, amount});
+                    for (const [id, branch, incurred_at, category, amount] of [
+                        ['expense-before', shop, '2026-12-16T20:59:59Z', 'Rent', 80000],
+                        ['expense-mirrored', shop, '2026-12-16T21:00:00Z', 'Transport', 7000],
+                        ['expense-day', shop, '2026-12-17T08:00:00Z', 'Transport', 3000],
+                        ['expense-foreign', 'other-branch', '2026-12-17T10:00:00Z', 'Transport', 90000],
+                    ]) tx.objectStore('expenses').put({id, shop_id: branch, incurred_at, category, amount});
+                    for (const [id, type, amount] of [
+                        ['expense-mirrored', 'expense', 7000],
+                        ['expense-cash-only', 'expense', 2000],
+                        ['cash-draw-excluded', 'draw', 8000],
+                    ]) tx.objectStore('cash_movements').put({id, shop_id: shop, type, amount,
+                        created_at: '2026-12-17T20:59:59Z', reason: 'Expense fixture'});
                     tx.oncomplete = () => { connection.close(); resolve(); };
                     tx.onerror = () => { connection.close(); reject(tx.error); };
                 };
@@ -456,6 +468,31 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Customer deni ledger, branch scope, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Expenses", exact=True).click()
+            expenses = page.get_by_role("region", name="Expenses", exact=True)
+            expenses.get_by_label("From date", exact=True).fill("2026-12-17")
+            expenses.get_by_label("To date", exact=True).fill("2026-12-17")
+            transport = expenses.get_by_role("row").filter(has_text="Transport")
+            expect(transport.get_by_role("cell")).to_have_text(["Transport", "2", "UGX 10,000"])
+            expect(expenses.get_by_text("UGX 12,000", exact=True)).to_be_visible()
+            expect(expenses.get_by_role("row")).to_have_count(3)
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert csv.splitlines()[1:] == [
+                "Category: Transport,2,10000,Branch: Vertical profile fixture,2026-12-17,2026-12-17",
+                "Category: Cash drawer,1,2000,Branch: Vertical profile fixture,2026-12-17,2026-12-17",
+            ], csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(transport).to_be_visible()
+                expect(expenses.get_by_label("From date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Expenses deduplication, branch scope, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

@@ -273,3 +273,7 @@ Brian approved bringing production through Step 41.02. Publish the locally verif
 ### D105 Step 41.03 Customers and deni
 
 Use the authorized till branch and Uganda dates. Reconcile opening and closing deni to the signed ledger, with separate credit sales, collections and reversals for the selected period. Use the same rows for screen, CSV and print. Existing deferrals carry forward.
+
+### D106 Step 41.04 Expenses
+
+Use the authorized till branch and Uganda dates. Group expenses by category, count matching cash drawer entries once, and include standalone cash expenses. Screen, CSV and print use the same filtered totals. Existing deferrals carry forward.
