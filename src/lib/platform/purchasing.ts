@@ -1,3 +1,5 @@
+import { validSalesPeriod } from "../analytics/sales-report";
+import type { PurchaseReportRow } from "../analytics/purchases-report";
 import {createHash} from "node:crypto";
 import {Prisma,type PrismaClient} from "@prisma/client";
 import {owner,branch,balance} from "./suppliers";
@@ -64,6 +66,28 @@ export async function mutatePurchase(db:PrismaClient,ctx:SessionContext,token:st
 export async function readPurchaseData(db:PrismaClient,ctx:SessionContext,token:string,query:URLSearchParams){
  if(ctx.role!=='owner')fail('owner_only',403);return db.$transaction(async tx=>{
   await owner(tx,ctx,token);const shopId=query.get('shop');if(!shopId)fail('branch_required',400);await branch(tx,ctx,shopId);
+  if (query.get("report") === "purchases") {
+    const from = query.get("from") ?? "", to = query.get("to") ?? "";
+    if (!validSalesPeriod({ from, to })) fail("invalid_purchase_report_dates", 400);
+    const rows = await tx.purchaseEvent.findMany({
+      where: { business_id: ctx.businessId, shop_id: shopId, kind: { in: ["receive", "return"] },
+        occurred_on: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) },
+        purchase: { business_id: ctx.businessId, shop_id: shopId, ledger_managed: true },
+        supplier: { shop_id: shopId },
+      },
+      select: { id: true, kind: true, occurred_on: true, reference: true, manifest: true,
+        supplier: { select: { name: true } } },
+      orderBy: [{ occurred_on: "desc" }, { id: "asc" }],
+      take: 1001,
+    });
+    if (rows.length > 1000) fail("Choose a shorter date range to report at most 1,000 entries.", 422);
+    return { rows: rows.map((row): PurchaseReportRow => {
+      const [event] = events([row]);
+      return { id: row.id, day: row.occurred_on, reference: row.reference, supplier: row.supplier.name,
+        kind: row.kind === "receive" ? "Receipt" : "Supplier return",
+        amount: purchaseTotal(event.manifest.slices) * (row.kind === "receive" ? 1 : -1) };
+    }) };
+  }
   const supplierSearch=(query.get('supplierSearch')??'').trim().slice(0,120),q=(query.get('q')??'').trim().slice(0,120),selected=query.get('purchase'),cursor=query.get('cursor'),state=query.get('state')??'all';if(!['all','open','pending','partial','received','cancelled'].includes(state))fail('invalid_purchase_state',400);
   if(cursor){const old=await tx.purchase.findUnique({where:{id:cursor}});if(!old?.ledger_managed||old.shop_id!==shopId||old.business_id!==ctx.businessId)fail('purchase_not_found',404);}
   const [shops,suppliers,products,warehouses,orders,legacyCount]=await Promise.all([tx.shop.findMany({where:{business_id:ctx.businessId,active:true},select:{id:true,name:true}}),tx.supplier.findMany({where:{shop_id:shopId,ledger_managed:true,...(supplierSearch?{OR:[{name:{contains:supplierSearch,mode:'insensitive'}},{phone:{contains:supplierSearch}}]}:{})},orderBy:{normalized_name:'asc'},take:201}),tx.product.findMany({where:{shop_id:shopId,active:true,...(q?{OR:[{name:{contains:q,mode:'insensitive'}},{sku_code:{contains:q,mode:'insensitive'}}]}:{})},select:{id:true,name:true,unit:true,buying_price:true,sku_code:true},take:201,orderBy:{id:'asc'}}),tx.warehouse.findMany({where:{shop_id:shopId,active:true},select:{id:true,name:true}}),tx.purchase.findMany({where:{shop_id:shopId,business_id:ctx.businessId,ledger_managed:true,...(state==='all'?{}:state==='open'?{status:{in:['pending','partial']}}:{status:state})},orderBy:[{created_at:'desc'},{id:'desc'}],take:51,...(cursor?{cursor:{id:cursor},skip:1}:{})}),tx.purchase.count({where:{shop_id:shopId,ledger_managed:false}})]);

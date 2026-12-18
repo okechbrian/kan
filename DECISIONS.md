@@ -285,3 +285,7 @@ Brian requires a cloud database for all environments. Use Neon for PostgreSQL an
 ### D108 Step 41.05 Inventory valuation
 
 Use the authorized branch stock ledger through the selected Uganda business day. Preserve negative quantities. Use recorded lot costs and label estimated unallocated costs. Retail estimates use current catalogue prices. Screen, CSV and print use the same rows. Existing deferrals carry forward.
+
+### D109 Step 41.06 Purchases
+
+Report posted goods receipts and supplier returns by Uganda goods date for the authorized branch. Use recorded receipt and original return costs. Quoted orders, legacy review-only records and supplier payments do not contribute to net goods received. Screen, CSV and print use the same rows.

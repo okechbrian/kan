@@ -17,6 +17,7 @@ import { salesReportDays, salesReportCsv, inSalesPeriod, validSalesPeriod } from
 import { transactionRows, transactionCsv } from "../../lib/analytics/transactions-report";
 import { customerDeniCsv, customerDeniRows } from "../../lib/analytics/customer-deni-report";
 import { inventoryReport, inventoryReportCsv } from "../../lib/analytics/inventory-report";
+import { purchaseReportCsv, type PurchaseReportRow } from "../../lib/analytics/purchases-report";
 import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
 import {
@@ -54,9 +55,12 @@ export function ReportsPanel() {
   const [expensePeriod, setExpensePeriod] = useState({ from: "", to: "" });
   const expensesActive = active === "expense-overview";
   const inventoryActive = active === "inventory-overview";
-  const datedReport = inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
-  const activePeriod = expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
+  const [purchasePeriod, setPurchasePeriod] = useState({ from: "", to: "" });
+  const [purchaseReport, setPurchaseReport] = useState<{ key: string; rows: PurchaseReportRow[]; error: string } | null>(null);
+  const purchasesActive = active === "purchase-overview";
+  const datedReport = purchasesActive || inventoryActive || active === "sales-report" || transactionsActive || customersActive || expensesActive;
+  const activePeriod = purchasesActive ? purchasePeriod : expensesActive ? expensePeriod : customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = purchasesActive ? setPurchasePeriod : expensesActive ? setExpensePeriod : customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(inventoryActive ? { from: "", to: inventoryDate } : activePeriod);
 
   useEffect(() => {
@@ -195,7 +199,29 @@ export function ReportsPanel() {
       return { rows: [], error: "Inventory ledger could not be reconciled. Review stock and lot references." };
     }
   }, [inventoryActive, inventoryLedger, products, warehouses, inventoryDate, validPeriod]);
-  const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error);
+  const purchaseKey = purchasePeriod.from + ":" + purchasePeriod.to;
+  const currentPurchases = purchaseReport?.key === purchaseKey ? purchaseReport : null;
+  useEffect(() => {
+    if (!purchasesActive || !validPeriod) return;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    async function loadPurchaseReport() {
+      try {
+        const actor = await permissionContext("view_reports");
+        const query = new URLSearchParams({ shop: actor.shopId, report: "purchases", ...purchasePeriod });
+        const response = await fetch("/api/platform/purchases?" + query, { signal, cache: "no-store" });
+        const body = await response.json();
+        if (!response.ok) throw new Error(response.status === 422 ? body.error : "Connect and sign in as owner to load posted purchases.");
+        if (!signal.aborted) setPurchaseReport({ key: purchaseKey, rows: body.rows, error: "" });
+      } catch (error) {
+        if (!signal.aborted) setPurchaseReport({ key: purchaseKey, rows: [],
+          error: error instanceof Error ? error.message : "Purchases could not be loaded." });
+      }
+    }
+    void loadPurchaseReport();
+    return () => controller.abort();
+  }, [purchasesActive, validPeriod, purchasePeriod, purchaseKey]);
+  const reportUnavailable = datedReport && !validPeriod || inventoryActive && Boolean(inventory.error) || purchasesActive && (!currentPurchases || Boolean(currentPurchases.error));
   const dateControls = (
     <>
       <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
@@ -226,6 +252,8 @@ export function ReportsPanel() {
       csv = toCsv(["Date", "Kind", "Reversed UGX"], [...returns.map(row=>[row.created_at,"Return",row.total]),...computed.voided.map(row=>[row.created_at,"Void",row.total])]);
     } else if (inventoryActive) {
       csv = inventoryReportCsv(branchName, inventoryDate, inventory.rows);
+    } else if (purchasesActive && currentPurchases) {
+      csv = purchaseReportCsv(branchName, currentPurchases.rows);
     } else if (expensesActive) {
       csv = toCsv(["Category", "Entries", "Total UGX", "Branch", "From Uganda date", "To Uganda date"],
         expenseCategories.map(row => ["Category: " + row.category, row.count, row.total,
@@ -458,18 +486,30 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "purchase-overview" ? (
-        <DataTable
-          rows={purchases}
-          rowKey={(p) => p.id}
-          emptyMessage="No supplier purchases recorded yet."
-          columns={[
-            { key: "supplier", header: "Supplier", render: (p) => p.supplier_name },
-            { key: "total", header: "Total", align: "right", numeric: true, render: (p) => ugx(p.total) },
-            { key: "paid", header: "Paid", align: "right", numeric: true, render: (p) => ugx(p.paid) },
-          ]}
-        />
-      ) : null}
+      {purchasesActive && (
+        <section className="space-y-4" aria-labelledby="purchase-report-heading">
+          <h2 id="purchase-report-heading" className="text-xl font-bold">Purchases</h2>
+          {dateControls}
+          <p className="text-sm">Posted goods receipts and supplier returns at recorded costs. Payments are tracked in the supplier ledger.</p>
+          {validPeriod && !currentPurchases && <p role="status">Loading posted purchases…</p>}
+          {validPeriod && currentPurchases?.error && <p role="alert">{currentPurchases.error}</p>}
+          {validPeriod && currentPurchases && !currentPurchases.error && <>
+            <StatCard label="Net goods received" value={ugx(currentPurchases.rows.reduce((sum, row) => sum + row.amount, 0))} />
+            <DataTable
+              rows={currentPurchases.rows}
+              rowKey={row => row.id}
+              emptyMessage="No posted purchases in this date range. Change the dates or record a goods receipt."
+              columns={[
+                { key: "date", header: "Uganda date", render: row => row.day },
+                { key: "supplier", header: "Supplier", render: row => row.supplier },
+                { key: "reference", header: "Reference", render: row => <span className="break-all">{row.reference}</span> },
+                { key: "kind", header: "Type", render: row => row.kind },
+                { key: "amount", header: "Value", align: "right", render: row => ugx(row.amount) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "refund-overview" ? (
         <DataTable

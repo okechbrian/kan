@@ -533,6 +533,49 @@ with sync_playwright() as p:
             finally:
                 page.emulate_media(media="screen")
             print(f"Inventory ledger, lot costs, date cutoff, CSV and print passed at {width}px", flush=True)
+            purchase_queries = []
+            def purchase_report_fixture(route):
+                query = parse_qs(urlparse(route.request.url).query)
+                purchase_queries.append(query)
+                assert query["report"] == ["purchases"] and query["shop"] == [report_shop]
+                rows = [
+                    {"id": "receipt-report", "day": "2026-12-17", "reference": "RECEIPT-1", "supplier": "Fixture supplier",
+                     "kind": "Receipt", "amount": 12000},
+                    {"id": "return-report", "day": "2026-12-17", "reference": "RETURN-1", "supplier": "Fixture supplier",
+                     "kind": "Supplier return", "amount": -4000},
+                    {"id": "other-day", "day": "2026-12-16", "reference": "EARLIER-1", "supplier": "Fixture supplier",
+                     "kind": "Receipt", "amount": 9000},
+                ]
+                route.fulfill(json={"rows": [row for row in rows if
+                    query.get("from", [""])[0] <= row["day"] <= query.get("to", ["9999-12-31"])[0]]})
+            report_shop = page.evaluate("localStorage.getItem('duuka_shop_id')")
+            context.route("**/api/platform/purchases?*", purchase_report_fixture)
+            try:
+                page.get_by_role("tab", name="Purchases", exact=True).click()
+                purchases = page.get_by_role("region", name="Purchases", exact=True)
+                purchases.get_by_label("From date", exact=True).fill("2026-12-17")
+                purchases.get_by_label("To date", exact=True).fill("2026-12-17")
+                expect(purchases.get_by_text("UGX 8,000", exact=True)).to_be_visible()
+                expect(purchases.get_by_text("EARLIER-1", exact=True)).to_have_count(0)
+                with page.expect_download() as download:
+                    page.get_by_role("button", name="Export CSV", exact=True).click()
+                csv = download.value.path().read_text(encoding="utf-8")
+                assert "2026-12-17,Supplier: Fixture supplier,Ref: RECEIPT-1,Receipt,12000" in csv
+                assert "2026-12-17,Supplier: Fixture supplier,Ref: RETURN-1,Supplier return,-4000" in csv
+                assert "EARLIER-1" not in csv
+                assert purchase_queries[-1]["from"] == purchase_queries[-1]["to"] == ["2026-12-17"]
+                page.evaluate("window.reportPrinted = false")
+                page.get_by_role("button", name="Print", exact=True).click()
+                assert page.evaluate("window.reportPrinted")
+                page.emulate_media(media="print")
+                try:
+                    expect(purchases.get_by_text("RETURN-1", exact=True)).to_be_visible()
+                    expect(purchases.get_by_label("From date", exact=True)).to_be_hidden()
+                finally:
+                    page.emulate_media(media="screen")
+            finally:
+                context.unroute("**/api/platform/purchases?*", purchase_report_fixture)
+            print(f"Purchases posted receipts, returns, date filters, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
