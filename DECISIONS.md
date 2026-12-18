@@ -333,3 +333,7 @@ Use the same branch quantity ledger as Restock. Show one in-app event when an ac
 ### D116 — Step 43.04 least-purchased notification (2026-12-18)
 
 Brian approved including zero-sales products. Show one daily in-app ranking for the previous seven completed Uganda calendar days, up to five active products with positive current branch ledger stock. Rank by completed sale units minus recorded line-return units posted in that window, with product name and ID as tie-breakers. Refresh the current ranking from synced data and keep the display preference on the device.
+
+### D117 — Step 43.05 till close report notifications (2026-12-18)
+
+Brian approved in-app notifications for completed till closes. Reuse the closed shift as the event identity so sync replays and later reconciliations do not add another notification. Link to the authorized branch’s recorded close totals and show local closes on the paired till. Scheduled and external report delivery remain separate.

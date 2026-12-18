@@ -8,6 +8,7 @@ import { Bell } from "lucide-react";
 import { db } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import { deniAlerts, expiryAlerts, stockAlerts } from "../../lib/analytics/alerts";
+import { ShiftReportNotifications } from "./ShiftReportNotifications";
 import { LeastPurchasedNotification } from "./LeastPurchasedNotification";
 import { StockNotifications } from "./StockNotifications";
 import { StaffNotifications } from "./StaffNotifications";
@@ -115,6 +116,7 @@ export function NotificationsPanel() {
       <StaffNotifications />
       <StockNotifications />
       <LeastPurchasedNotification />
+      <ShiftReportNotifications />
 
       {loading ? (
         <div className="card text-sm text-navy/60">Checking shop notifications...</div>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { db } from "../../../lib/db";
-import { getCurrentUser } from "../../../lib/session";
+import { clearSession, getCurrentUser, lockTill } from "../../../lib/session";
 import { ugx } from "../../../lib/money";
 import { closeShift, shiftCashBreakdown } from "../../../lib/till";
 import { KanLogo } from "../../../components/brand/KanLogo";
@@ -76,6 +76,13 @@ export default function CloseTillPage() {
     }
   };
 
+  const handleLock = async () => {
+    const user = await getCurrentUser();
+    if (user) await lockTill(user);
+    else clearSession();
+    router.push("/pin");
+  };
+
   if (closed) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center bg-kan-navy p-4">
@@ -105,7 +112,7 @@ export default function CloseTillPage() {
           </button>
           <button
             type="button"
-            onClick={() => router.push("/pin")}
+            onClick={handleLock}
             className="mt-3 text-sm font-semibold text-kan-navy/65"
           >
             Lock till

@@ -869,6 +869,28 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/least-purchased?*", least_purchased_fixture)
             print(f"Least-purchased alert and zero-sales entries passed at {width}px", flush=True)
+            def shift_reports_fixture(route):
+                query = parse_qs(urlparse(route.request.url).query)
+                assert query["shop"] == [shop_id]
+                assert query.get("shift", ["fixture-shift-report"]) == ["fixture-shift-report"]
+                route.fulfill(json={"reports": [{
+                    "id": "fixture-shift-report", "opened_at": "2026-12-17T06:00:00Z",
+                    "closed_at": "2026-12-17T10:00:00Z", "opening_float": 2000,
+                    "expected_cash": 2000, "counted_cash": 1750, "variance": -250
+                }]})
+            context.route("**/api/platform/shift-reports?*", shift_reports_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
+                close_feed = page.get_by_role("region", name="Till close reports")
+                close_feed.get_by_role("link", name="View close report", exact=True).click()
+                page.wait_for_url("**/app/shift-reports/fixture-shift-report")
+                expect(page.get_by_role("heading", name="Till close report", exact=True)).to_be_visible()
+                expect(page.get_by_text("UGX 1,750", exact=True)).to_be_visible()
+                expect(page.get_by_text("UGX -250", exact=True)).to_be_visible()
+                expect(page.get_by_text("Synced till close", exact=False)).to_be_visible()
+            finally:
+                context.unroute("**/api/platform/shift-reports?*", shift_reports_fixture)
+            print(f"Till close notification and linked shift report passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
