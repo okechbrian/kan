@@ -321,3 +321,7 @@ Brian authorized Step 42. Show the current seven Uganda calendar dates and compa
 ### D113 — Step 43.01 new-order notifications (2026-12-18)
 
 Use the accepted online checkout as the durable notification event, keyed by its order ID. Show the latest 25 from the authorized branch in the in-app centre, including orders that subsequently changed status. Keep the display preference on the owner’s device and show a retry control on refresh failure. External delivery remains deferred.
+
+### D114 — Step 43.02 verified staff activity (2026-12-18)
+
+Brian chose server-verified cross-device staff alerts. Record successful staff PIN sign-ins and explicit till locks on the paired device. Verify the branch token and staff PIN before exposing an event to remote owners. Match the sign-out to its verified sign-in and deduplicate replays. Unverified events stay visible in the till’s local history and are never sent later from an offline queue.

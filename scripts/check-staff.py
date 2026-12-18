@@ -17,7 +17,7 @@ with sync_playwright() as p:
    page=context.new_page();errors=[]
    page.on('pageerror',lambda e:errors.append(str(e)))
    def go(path):page.goto(args.base+path,wait_until='networkidle')
-   def books():return page.evaluate("""async()=>{const d=await new Promise((resolve,reject)=>{const r=indexedDB.open('duuka');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});const out={};for(const name of ['shops','users','products','sales','shifts','outbox'])out[name]=await new Promise((resolve,reject)=>{const r=d.transaction(name).objectStore(name).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});d.close();return out;}""")
+   def books():return page.evaluate("""async()=>{const d=await new Promise((resolve,reject)=>{const r=indexedDB.open('duuka');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});const out={};for(const name of ['shops','users','products','sales','shifts','outbox','staff_sign_ins'])out[name]=await new Promise((resolve,reject)=>{const r=d.transaction(name).objectStore(name).getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});d.close();return out;}""")
    def digits(pin):
     for digit in pin:page.get_by_role('button',name=digit,exact=True).click()
    def unlock(user_id,pin):
@@ -44,6 +44,11 @@ with sync_playwright() as p:
    for path in ['/stock','/stock/receive','/more','/app/reports','/app/staff','/app/billing','/pin']:go(path)
    context.set_offline(True);page.get_by_label('Till user',exact=True).select_option(attendant_id);digits('567890');open_till();sale(2)
    go('/more');expect(page.get_by_role('heading',name='Profit estimate',exact=True)).to_have_count(0);expect(page.get_by_text('UGX 15,000',exact=True)).to_have_count(0)
+   page.get_by_role('button',name='Lock till',exact=True).click();page.wait_for_url('**/pin')
+   activity=[row for row in books()['staff_sign_ins'] if row['user_id']==attendant_id]
+   assert sorted(row['kind'] for row in activity)==['login','logout'],activity
+   login,logout=sorted(activity,key=lambda row:row['kind'])
+   assert login['id'].removesuffix(':login')==logout['id'].removesuffix(':logout'), activity
    go('/app/reports');expect(page.get_by_role('heading',name='Owner access required',exact=True)).to_be_visible()
    unlock(manager_id,'678901');open_till();go('/stock');expect(page.get_by_role('link',name='Receive',exact=True)).to_be_visible();go('/stock/receive');expect(page.get_by_text('Receive goods',exact=True)).to_be_visible();go('/app/reports');expect(page.get_by_role('heading',name='Analytics & 12 reports',exact=True)).to_be_visible()
    go('/app/staff');expect(page.get_by_role('heading',name='Owner access required',exact=True)).to_be_visible();go('/app/billing');expect(page.get_by_role('heading',name='Owner access required',exact=True)).to_be_visible()

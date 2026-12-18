@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { db, type User } from "../../lib/db";
@@ -14,6 +14,7 @@ const LOCKOUT_MS = 30_000;
 
 export default function PinPage() {
   const router = useRouter();
+  const accepted = useRef(false);
   const [restored, setRestored] = useState(false);
   const [shopName, setShopName] = useState("");
   const [pin, setPin] = useState("");
@@ -85,6 +86,8 @@ export default function PinPage() {
           setError("No shop on this device.");
           return;
         }
+        if (accepted.current) return;
+        accepted.current = true;
         await setSession(user.id, shopId, value);
         const openShift = await db.shifts
           .where("[shop_id+status]")

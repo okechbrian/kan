@@ -1,6 +1,7 @@
 import { db, type User } from "./db";
 import { setSyncProof, signOutCloudOwner } from "./sync-proof";
 import { hasPermission, type Permission } from "./platform/access";
+import { beginStaffPresence, endStaffPresence, resetStaffPresence } from "./staff-presence";
 import { generateId } from "./uuid";
 
 const USER_KEY = "duuka_user_id";
@@ -69,12 +70,15 @@ export async function setSession(
   shopId: string,
   pin?: string
 ): Promise<void> {
+  resetStaffPresence();
   setSyncProof(pin ? { id: userId, shopId, pin } : null);
   localStorage.setItem(USER_KEY, userId);
   localStorage.setItem(SHOP_KEY, shopId);
   const user = await db.users.get(userId);
   if (user) {
-    if (pin) {
+    if (pin && user.role !== "owner") {
+      await beginStaffPresence(shopId, userId, pin);
+    } else if (pin) {
       await db.staff_sign_ins.add({ id: generateId(), shop_id: shopId, user_id: userId, created_at: new Date().toISOString() })
         .catch(() => undefined);
     }
@@ -84,7 +88,16 @@ export async function setSession(
   window.dispatchEvent(new Event("kan-session"));
 }
 
+export function lockTill(user: { shopId: string; userId: string; role: User["role"] }) {
+  const session = getSession();
+  const recorded = session?.userId === user.userId && session.shopId === user.shopId && user.role !== "owner"
+    ? endStaffPresence(user.shopId, user.userId) : undefined;
+  clearSession();
+  return recorded;
+}
+
 export function clearSession(): void {
+  resetStaffPresence();
   setSyncProof(null);
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(SHOP_KEY);

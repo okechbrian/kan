@@ -821,6 +821,22 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/order-notifications?*", order_notification_fixture)
             print(f"New-order notifications, retry and device preference passed at {width}px", flush=True)
+            def staff_notification_fixture(route):
+                assert parse_qs(urlparse(route.request.url).query)["shop"] == [shop_id]
+                route.fulfill(json={"events": [
+                    {"id": "staff-fixture-logout", "kind": "logout", "name": "Remote staff", "created_at": "2026-12-17T12:00:00Z"},
+                    {"id": "staff-fixture-login", "kind": "login", "name": "Remote staff", "created_at": "2026-12-16T21:00:00Z"},
+                ]})
+            context.route("**/api/platform/staff-notifications?*", staff_notification_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
+                staff_feed = page.get_by_role("region", name="Staff sign-ins and sign-outs")
+                expect(staff_feed.get_by_text("Remote staff signed in", exact=True)).to_have_count(1)
+                expect(staff_feed.get_by_text("Remote staff signed out", exact=True)).to_have_count(1)
+                expect(staff_feed.get_by_text("2026-12-17 · Server verified", exact=True)).to_have_count(2)
+            finally:
+                context.unroute("**/api/platform/staff-notifications?*", staff_notification_fixture)
+            print(f"Verified staff sign-in and sign-out notifications passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

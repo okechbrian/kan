@@ -319,6 +319,7 @@ export interface StaffSignIn {
   id: string;
   shop_id: string;
   user_id: string;
+  kind?: "login" | "logout";
   created_at: string;
 }
 

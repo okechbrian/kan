@@ -54,7 +54,7 @@ export function StaffPanel() {
         if (cancelled) return;
         const sales = allSales.filter(sale => sale.status === "completed" && staffMonth(sale.created_at) === month);
         const events: Activity[] = [
-          ...signIns.map(row => ({ id: row.id, userId: row.user_id, date: row.created_at, label: "Till PIN sign-in" })),
+          ...signIns.map(row => ({ id: row.id, userId: row.user_id, date: row.created_at, label: row.kind === "logout" ? "Till sign-out" : "Till PIN sign-in" })),
           ...shifts.map(row => ({ id: row.id, userId: row.user_id, date: row.opened_at, label: "Opened shift", reference: row.id })),
           ...sales.map(row => ({ id: row.id, userId: row.user_id, date: row.created_at,
             label: "Completed sale · " + ugx(row.total), reference: row.id, href: "/more/sales" })),

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Lock } from "lucide-react";
 import { db } from "../../lib/db";
-import { getCurrentUser, clearSession } from "../../lib/session";
+import { getCurrentUser, clearSession, lockTill } from "../../lib/session";
 import { ugx } from "../../lib/money";
 import { BottomNav } from "../../components/BottomNav";
 import { BackupButton } from "../../components/BackupButton";
@@ -77,8 +77,10 @@ export default function MorePage() {
     load();
   }, [router]);
 
-  const handleLock = () => {
-    clearSession();
+  const handleLock = async () => {
+    const user = await getCurrentUser();
+    if (user) await lockTill(user);
+    else clearSession();
     router.push("/pin");
   };
 
