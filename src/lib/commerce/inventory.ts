@@ -14,11 +14,12 @@ export type StockMovement = {
 export type ExpiryStatus = "no_expiry" | "expired" | "expiring" | "ok";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_EXPIRY_ALERT_DAYS = 30;
 
 export function expiryStatus(
   expiryDate: string | null,
   today: Date = new Date(),
-  soonDays = 30
+  soonDays = DEFAULT_EXPIRY_ALERT_DAYS
 ): ExpiryStatus {
   if (!expiryDate||!validBatchDate(expiryDate)) return "no_expiry";
   const expiry = new Date(`${expiryDate}T00:00:00Z`);

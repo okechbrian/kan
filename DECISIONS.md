@@ -337,3 +337,7 @@ Brian approved including zero-sales products. Show one daily in-app ranking for 
 ### D117 — Step 43.05 till close report notifications (2026-12-18)
 
 Brian approved in-app notifications for completed till closes. Reuse the closed shift as the event identity so sync replays and later reconciliations do not add another notification. Link to the authorized branch’s recorded close totals and show local closes on the paired till. Scheduled and external report delivery remain separate.
+
+### D118 — Step 43.06 near-expiry notifications (2026-12-18)
+
+Reuse the existing 30-day expiry warning and Uganda date boundaries, including expiry today. Report one entry per tracked lot with a positive movement-ledger balance. Keep the paired till’s local view and preserve the expired-stock warning. Device preferences control in-app display.

@@ -891,6 +891,25 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/shift-reports?*", shift_reports_fixture)
             print(f"Till close notification and linked shift report passed at {width}px", flush=True)
+            def expiry_notification_fixture(route):
+                assert parse_qs(urlparse(route.request.url).query)["shop"] == [shop_id]
+                route.fulfill(json={"events": [{
+                    "id": "fixture-expiry", "name": "Expiry fixture", "unit": "pc",
+                    "quantity": 2, "expiryDate": "2026-12-25", "batch": "LOT-TEST",
+                }]})
+            context.route("**/api/platform/expiry-notifications?*", expiry_notification_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
+                expiry = page.get_by_role("region", name="Near expiry")
+                expect(expiry.get_by_text("LOT-TEST · 2026-12-25 · 2 pc remaining", exact=True)).to_be_visible()
+                preference = expiry.get_by_role("checkbox", name="Show near-expiry lots on this device")
+                preference.uncheck()
+                expect(expiry.get_by_text("Expiry fixture", exact=True)).to_have_count(0)
+                preference.check()
+                expect(expiry.get_by_text("Expiry fixture", exact=True)).to_have_count(1)
+            finally:
+                context.unroute("**/api/platform/expiry-notifications?*", expiry_notification_fixture)
+            print(f"Near-expiry lot balances and device preference passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

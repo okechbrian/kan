@@ -50,19 +50,15 @@ export function NotificationsPanel() {
         });
       }
 
-      for (const e of expiryAlerts(
-        batches.filter(b=>b.ledger_tracked&&b.quantity>0).map((b) => ({
-          id: b.id,
-          productId: b.product_id,
-          quantity: b.quantity,
-          expiryDate: b.expiry_date,
-        })),
-      )) {
+      const expired = expiryAlerts(batches.filter(batch => batch.ledger_tracked && batch.quantity > 0).map(batch => ({
+        id: batch.id, productId: batch.product_id, quantity: batch.quantity, expiryDate: batch.expiry_date,
+      }))).filter(batch => batch.status === "expired");
+      for (const batch of expired) {
         feed.push({
-          id: `exp-${e.batchId}`,
-          kind: "Expiry",
-          title: `Batch ${e.batchId.slice(0, 6)} · ${e.status}`,
-          detail: `${e.quantity} units expiring ${e.expiryDate.slice(0, 10)}.`,
+          id: "exp-" + batch.batchId,
+          kind: "Expired stock on this till",
+          title: "Batch " + batch.batchId.slice(0, 6),
+          detail: batch.quantity + " units expired " + batch.expiryDate + ".",
           href: "/stock/batches",
         });
       }
@@ -117,6 +113,7 @@ export function NotificationsPanel() {
       <StockNotifications />
       <LeastPurchasedNotification />
       <ShiftReportNotifications />
+      <StockNotifications kind="expiry" />
 
       {loading ? (
         <div className="card text-sm text-navy/60">Checking shop notifications...</div>
