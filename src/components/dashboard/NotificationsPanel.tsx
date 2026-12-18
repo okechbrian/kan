@@ -8,6 +8,7 @@ import { Bell } from "lucide-react";
 import { db } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import { deniAlerts, expiryAlerts, stockAlerts } from "../../lib/analytics/alerts";
+import { NewOrderNotifications } from "./NewOrderNotifications";
 import { StatusBadge } from "../site/StatusBadge";
 
 type FeedItem = {
@@ -24,12 +25,11 @@ export function NotificationsPanel() {
 
   useEffect(() => {
     async function load() {
-      const [products, batches, customers, storeOrders, reservedOrders, bookings] =
+      const [products, batches, customers, reservedOrders, bookings] =
         await Promise.all([
           ownerRows(db.products),
           ownerRows(db.batches),
           ownerRows(db.customers),
-          ownerRows(db.store_orders),
           ownerRows(db.reserved_orders),
           ownerRows(db.bookings),
         ]);
@@ -73,16 +73,6 @@ export function NotificationsPanel() {
         });
       }
 
-      for (const o of storeOrders.filter((r) => r.status === "pending")) {
-        feed.push({
-          id: `ord-${o.id}`,
-          kind: "New store order",
-          title: `${o.customer_name} · ${ugx(o.total)}`,
-          detail: `Delivery: ${o.delivery_band}`,
-          href: "/app/store",
-        });
-      }
-
       for (const r of reservedOrders.filter((x) => x.status === "held")) {
         feed.push({
           id: `res-${r.id}`,
@@ -116,18 +106,16 @@ export function NotificationsPanel() {
           <h1 className="text-3xl font-bold tracking-tight text-navy">Notifications</h1>
           <StatusBadge state="now" />
         </div>
-        <p className="mt-1 text-sm text-navy/65">
-          Live operational feed covering low stock, expiry, deni, store orders and
-          bookings.
-        </p>
       </header>
+
+      <NewOrderNotifications />
 
       {loading ? (
         <div className="card text-sm text-navy/60">Checking shop notifications...</div>
       ) : items.length === 0 ? (
         <div className="card flex items-center gap-3 bg-teal-soft text-sm font-semibold text-navy">
           <Bell className="h-5 w-5 shrink-0" aria-hidden="true" />
-          All clear — no pending stock alerts, overdue balances or unconfirmed orders.
+          No other shop alerts.
         </div>
       ) : (
         <div className="space-y-3">

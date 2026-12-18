@@ -317,3 +317,7 @@ Brian approved the recommended branch till cash scope. Use posted cash tenders a
 ### D112 — Step 42 Live Dashboard (2026-12-18)
 
 Brian authorized Step 42. Show the current seven Uganda calendar dates and compare against the preceding seven. Reconcile net sales, completed sales, deduplicated expenses, customer deni, stock alerts and channel state to the selected branch. Signed-in owners can switch eligible business branches. A paired branch can show its local till books when the cloud is unavailable.
+
+### D113 — Step 43.01 new-order notifications (2026-12-18)
+
+Use the accepted online checkout as the durable notification event, keyed by its order ID. Show the latest 25 from the authorized branch in the in-app centre, including orders that subsequently changed status. Keep the display preference on the owner’s device and show a retry control on refresh failure. External delivery remains deferred.

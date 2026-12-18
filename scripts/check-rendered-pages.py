@@ -793,6 +793,34 @@ with sync_playwright() as p:
             finally:
                 context.unroute("**/api/platform/dashboard?*")
             print(f"Live dashboard cloud branch selection, channels and paired offline fallback passed at {width}px", flush=True)
+            order_reads = []
+            def order_notification_fixture(route):
+                assert parse_qs(urlparse(route.request.url).query)["shop"] == [shop_id]
+                order_reads.append(True)
+                if len(order_reads) == 1:
+                    route.fulfill(status=503, json={"error": "fixture unavailable"})
+                    return
+                route.fulfill(json={"orders": [{
+                    "id": "1029384756", "created_at": "2026-12-16T21:00:00Z", "total": 12000
+                }]})
+            context.route("**/api/platform/order-notifications?*", order_notification_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
+                feed = page.get_by_role("region", name="New store orders")
+                feed.get_by_role("button", name="Retry", exact=True).click()
+                order = feed.get_by_text("Order 10293847 · 2026-12-17", exact=True)
+                expect(order).to_have_count(1)
+                expect(feed.get_by_text("UGX 12,000", exact=True)).to_be_visible()
+                preference = feed.get_by_role("checkbox", name="Show on this device")
+                preference.uncheck()
+                expect(order).to_have_count(0)
+                page.reload(wait_until="networkidle")
+                expect(preference).not_to_be_checked()
+                preference.check()
+                expect(order).to_have_count(1)
+            finally:
+                context.unroute("**/api/platform/order-notifications?*", order_notification_fixture)
+            print(f"New-order notifications, retry and device preference passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:
