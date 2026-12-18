@@ -60,7 +60,7 @@ export function DashboardChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div className="min-h-screen bg-softwhite">
+    <div className="min-h-screen bg-softwhite" id="dashboard-chrome">
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-navy/10 bg-navy px-3 py-5 text-softwhite lg:flex">
         <Link href="/" className="mb-6 flex items-center px-2" aria-label="Kan home">
           <KanLogo variant="primary" className="h-8 w-auto min-w-[80px]" />

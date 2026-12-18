@@ -253,3 +253,19 @@ The paired owner registers each serial against a synced completed sale and choos
 ### D100 Step 40.15 furniture shops
 
 Publish furniture through the branch storefront. The owner follows D73 for reservations, whole-shipment dispatch and returns, private tracking, and recording exact cash received into the synced open till after handover. Ordinary checkout stays offline. Furniture deposits, SMS delivery, Steps 21–24, Resend and the seven real shop days remain pending.
+
+### D101 Step 40.16 factories
+
+Brian approved local factory production. Reuse the approved recipe versions, whole catalogue units, branch-scoped inputs, counted output and waste rules from Steps 38–39. Local browser acceptance uses fixtures. Release and live data access are outside this approval. Existing deferrals carry forward.
+
+### D102 Step 41.01 Sales Report
+
+Brian approved local Sales Report work. Use the unlocked till branch, Uganda business dates, and the same daily gross sales, posted returns and net sales for screen, CSV and print. Voided sales are excluded from completed sales. Existing deferrals carry forward.
+
+### D103 Step 41.02 Transactions
+
+Brian approved local Transactions report work. Use the authorized till branch and Uganda dates. List completed and voided sale records by sale date and posted returns by return date. Show a voided sale’s original amount and zero net sales, and deduct a return once. Screen, CSV and print use the same rows. Existing deferrals carry forward.
+
+### D104 Release through Step 41.02
+
+Brian approved bringing production through Step 41.02. Publish the locally verified factory, sales report and transactions changes together. Factory browser acceptance used mocked API responses. No later implementation step is authorized.

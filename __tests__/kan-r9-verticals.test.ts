@@ -20,12 +20,12 @@ describe("Kan R9 — vertical profiles", () => {
     expect(verticalsByWave(1)).toHaveLength(5);
     expect(verticalsByWave(2)).toHaveLength(5);
     expect(verticalsByWave(3)).toHaveLength(6);
-    expect(VERTICALS.filter((profile) => profile.state === "available")).toHaveLength(15);
+    expect(VERTICALS.filter((profile) => profile.state === "available")).toHaveLength(16);
   });
 
-  it("marks waves 1 and 2 and the verified wave 3 profiles as available", () => {
+  it("marks the verified profiles as available", () => {
     for (const profile of VERTICALS) {
-      expect(profile.state === "available").toBe(profile.id !== "factories");
+      expect(profile.state === "available").toBe(true);
     }
   });
 
@@ -39,7 +39,7 @@ describe("Kan R9 — vertical profiles", () => {
 });
 
 describe("Kan R9 — vertical workflows", () => {
-  it("accepts wave 1 selections and rejects planned ones", () => {
+  it("accepts available selections and rejects unknown ones", () => {
     expect(validateVerticalSelection("groceries").ok).toBe(true);
     expect(validateVerticalSelection("pharmacy").ok).toBe(true);
     expect(validateVerticalSelection("bakeries").ok).toBe(true);
@@ -58,15 +58,13 @@ describe("Kan R9 — vertical workflows", () => {
     expect(validateVerticalSelection("furniture").ok).toBe(true);
     expect(shopCanUse("furniture", "delivery")).toBe(true);
     expect(shopCanUse("furniture", "serials")).toBe(false);
-    expect(validateVerticalSelection("factories")).toMatchObject({
-      ok: false,
-      error: "vertical_planned",
-      wave: 3,
-    });
+    expect(validateVerticalSelection("factories").ok).toBe(true);
+    expect(shopCanUse("factories", "recipes")).toBe(true);
+    expect(shopCanUse("factories", "batches")).toBe(true);
     expect(validateVerticalSelection("nope")).toMatchObject({ ok: false, error: "unknown_vertical" });
   });
 
-  it("refuses capabilities for planned profiles", () => {
+  it("checks shared capabilities", () => {
     expect(shopCanUse("groceries", "fast_movers")).toBe(true);
     expect(shopCanUse("smes", "multi_branch")).toBe(true);
     expect(shopCanUse("pharmacy", "expiry")).toBe(true);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ownerRows } from "../../lib/dashboard/access";
+import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
@@ -11,9 +11,10 @@ import {
   methodTotals,
   productPerformance,
   profitEstimate,
-  salesByDay,
   type SaleLike,
 } from "../../lib/analytics/sales";
+import { salesReportDays, salesReportCsv, inSalesPeriod, validSalesPeriod } from "../../lib/analytics/sales-report";
+import { transactionRows, transactionCsv } from "../../lib/analytics/transactions-report";
 import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
 import {
@@ -39,14 +40,20 @@ export function ReportsPanel() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [transfers, setTransfers] = useState<StockTransfer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [branchName, setBranchName] = useState("");
+  const [period, setPeriod] = useState({ from: "", to: "" });
+  const [transactionPeriod, setTransactionPeriod] = useState({ from: "", to: "" });
+  const transactionsActive = active === "transaction-overview";
+  const datedReport = active === "sales-report" || transactionsActive;
+  const activePeriod = transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = transactionsActive ? setTransactionPeriod : setPeriod;
+  const validPeriod = validSalesPeriod(activePeriod);
 
   useEffect(() => {
     async function load() {
-      const [
-        saleRows,
-        allTenders,
-        allLines,
-        stockMovements,
+      const actor = await permissionContext("view_reports");
+      const [{ branch, saleRows, allTenders, allLines, stockMovements },
         custRows,
         expRows,
         cashMoves,
@@ -56,10 +63,19 @@ export function ReportsPanel() {
         whRows,
         trRows,
       ] = await Promise.all([
-        ownerRows(db.sales, false, "view_reports"),
-        ownerRows(db.tenders, false, "view_reports"),
-        ownerRows(db.sale_lines, false, "view_reports"),
-        ownerRows(db.stock_movements, false, "view_reports"),
+        db.transaction("r", [db.shops, db.sales, db.tenders, db.sale_lines, db.stock_movements], async () => {
+          const [branch, saleRows, stockMovements] = await Promise.all([
+            db.shops.get(actor.shopId),
+            db.sales.where("shop_id").equals(actor.shopId).toArray(),
+            db.stock_movements.where("shop_id").equals(actor.shopId).toArray(),
+          ]);
+          const ids = saleRows.map(row => row.id);
+          const [allTenders, allLines] = await Promise.all([
+            db.tenders.where("sale_id").anyOf(ids).toArray(),
+            db.sale_lines.where("sale_id").anyOf(ids).toArray(),
+          ]);
+          return { branch, saleRows, allTenders, allLines, stockMovements };
+        }),
         ownerRows(db.customers, false, "view_reports"),
         ownerRows(db.expenses, false, "view_reports"),
         ownerRows(db.cash_movements, false, "view_reports"),
@@ -70,7 +86,9 @@ export function ReportsPanel() {
         ownerRows(db.stock_transfers, false, "view_reports"),
       ]);
 
-      setReturns(returnReport(stockMovements,allLines));
+      if (!branch) throw new Error("Branch unavailable.");
+      setBranchName(branch.name);
+      setReturns(returnReport(stockMovements, allLines));
       const prodMap = new Map(prodRows.map((p) => [p.id, p]));
       setSales(
         saleRows.map((row) => ({
@@ -104,7 +122,7 @@ export function ReportsPanel() {
           user_id: m.user_id,
           incurred_at: m.created_at,
         }));
-      setExpenses([...expRows, ...cashExpenses]);
+      setExpenses([...expRows, ...cashExpenses].filter(row => row.shop_id === actor.shopId));
       setCustomers(custRows);
       setProducts(prodRows);
       setPurchases(purRows);
@@ -113,45 +131,67 @@ export function ReportsPanel() {
       setTransfers(trRows);
       setLoading(false);
     }
-    void load();
+    void load().catch(() => {
+      setError("Unlock an authorized branch till to view its reports.");
+      setLoading(false);
+    });
   }, []);
 
   const computed = useMemo(() => {
-    const totalExp = expenses.reduce((sum, e) => sum + e.amount, 0);
-    const completed = sales.filter((s) => s.status === "completed");
-    const voided = sales.filter((s) => s.status === "voided");
-    const returnedValue = returns.reduce((sum,row)=>sum+row.total,0);
-    const returnedCost = returns.reduce((sum,row)=>sum+row.cost,0);
-    const days = new Map(salesByDay(sales).map(row=>[row.day,row]));
-    for (const row of returns) {
-      const day = row.created_at.slice(0,10);
-      const daily = days.get(day) ?? {day,count:0,total:0};
-      days.set(day,{...daily,total:daily.total-row.total});
-    }
+    const periodSales = sales.filter(row => inSalesPeriod(row.created_at, period));
+    const periodReturns = returns.filter(row => inSalesPeriod(row.created_at, period));
+    const totalExp = expenses.filter(row => inSalesPeriod(row.incurred_at, period))
+      .reduce((sum, row) => sum + row.amount, 0);
+    const days = salesReportDays(periodSales, periodReturns);
+    const grossSales = days.reduce((sum, row) => sum + row.gross, 0);
+    const returnedValue = days.reduce((sum, row) => sum + row.refunds, 0);
+    const returnedCost = periodReturns.reduce((sum, row) => sum + row.cost, 0);
     return {
       returnedValue,
-      totalSales: completed.reduce((sum, s) => sum + s.total, 0),
-      completedCount: completed.length,
-      basket: averageBasket(sales),
-      methods: methodTotals(sales),
-      topProducts: productPerformance(sales),
-      profit: profitEstimate(sales, totalExp) - returnedValue + returnedCost,
-      days: Array.from(days.values()).sort((a,b)=>a.day.localeCompare(b.day)).slice(-14),
+      statementReturns: returns.reduce((sum, row) => sum + row.total, 0),
+      totalSales: grossSales,
+      completedCount: days.reduce((sum, row) => sum + row.count, 0),
+      basket: averageBasket(periodSales),
+      methods: methodTotals(periodSales),
+      topProducts: productPerformance(periodSales),
+      profit: profitEstimate(periodSales, totalExp) - returnedValue + returnedCost,
+      days,
       valuation: inventoryValuation(products),
       expCats: expensesByCategory(expenses),
       statement: accountStatement({ sales, expenses, purchases }),
-      voided,
+      voided: sales.filter(row => row.status === "voided"),
       lowStock: stockAlerts(products),
     };
-  }, [sales, expenses, products, purchases, returns]);
+  }, [sales, expenses, products, purchases, returns, period]);
+
+  const transactions = useMemo(
+    () => transactionRows(sales, returns, transactionPeriod),
+    [sales, returns, transactionPeriod],
+  );
+  const dateControls = (
+    <>
+      <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
+      <div className="flex flex-wrap gap-3 print:hidden">
+        <label className="text-sm font-bold">From date
+          <input className="input mt-1 block min-h-11" type="date" value={activePeriod.from}
+            onChange={event => setActivePeriod(old => ({ ...old, from: event.target.value }))} />
+        </label>
+        <label className="text-sm font-bold">To date
+          <input className="input mt-1 block min-h-11" type="date" value={activePeriod.to}
+            onChange={event => setActivePeriod(old => ({ ...old, to: event.target.value }))} />
+        </label>
+      </div>
+      {!validPeriod && <p role="alert">Choose a valid date range with the end on or after the start.</p>}
+    </>
+  );
 
   function exportActiveCsv() {
+    if (datedReport && !validPeriod) return;
     let csv = "";
     if (active === "sales-report") {
-      csv = toCsv(
-        ["Date", "Sales count", "Total UGX"],
-        computed.days.map((d) => [d.day, d.count, d.total]),
-      );
+      csv = salesReportCsv(branchName, period, computed.days);
+    } else if (transactionsActive) {
+      csv = transactionCsv(branchName, transactionPeriod, transactions);
     } else if (active === "refund-overview") {
       csv = toCsv(["Date", "Kind", "Reversed UGX"], [...returns.map(row=>[row.created_at,"Return",row.total]),...computed.voided.map(row=>[row.created_at,"Void",row.total])]);
     } else if (active === "inventory-overview") {
@@ -172,8 +212,8 @@ export function ReportsPanel() {
           ["Voided sales", computed.statement.voidedTotal],
           ["Expenses", computed.statement.totalExpenses],
           ["Purchases paid", computed.statement.purchasesPaid],
-          ["Returns", computed.returnedValue],
-          ["Estimate after returns", computed.statement.netCashFlow - computed.returnedValue],
+          ["Returns", computed.statementReturns],
+          ["Estimate after returns", computed.statement.netCashFlow - computed.statementReturns],
         ],
       );
     }
@@ -187,13 +227,15 @@ export function ReportsPanel() {
     URL.revokeObjectURL(url);
   }
 
+  if (error) return <p role="alert" className="py-8 text-sm">{error}</p>;
+
   if (loading) {
     return <p className="py-8 text-sm text-navy/60">Loading 12 analytics reports...</p>;
   }
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-6" id={datedReport ? "ledger-report-print" : undefined}>
+      <header className="flex flex-wrap items-center justify-between gap-4 print:hidden">
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-3xl font-bold tracking-tight text-navy">
@@ -206,12 +248,13 @@ export function ReportsPanel() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={exportActiveCsv} className="btn-secondary gap-1.5 text-xs">
+          <button type="button" onClick={exportActiveCsv} disabled={datedReport && !validPeriod} className="btn-secondary gap-1.5 text-xs">
             <Download className="h-4 w-4" aria-hidden="true" />
             Export CSV
           </button>
           <button
             type="button"
+            disabled={datedReport && !validPeriod}
             onClick={() => window.print()}
             className="btn-primary gap-1.5 text-xs"
           >
@@ -221,7 +264,7 @@ export function ReportsPanel() {
         </div>
       </header>
 
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Analytics reports">
+      <div className="flex flex-wrap gap-1.5 print:hidden" role="tablist" aria-label="Analytics reports">
         {REPORT_KEYS.map((tab) => (
           <button
             key={tab.id}
@@ -241,7 +284,10 @@ export function ReportsPanel() {
       </div>
 
       {active === "sales-report" ? (
-        <div className="space-y-4">
+        <section className="space-y-4" aria-labelledby="sales-report-heading">
+          <h2 id="sales-report-heading" className="text-xl font-bold">Sales report</h2>
+          {dateControls}
+          {validPeriod && <>
           <div className="grid gap-4 sm:grid-cols-4">
             <StatCard label="Gross sales" value={ugx(computed.totalSales)} />
             <StatCard label="Returns" value={ugx(computed.returnedValue)} />
@@ -250,6 +296,19 @@ export function ReportsPanel() {
             <StatCard label="Average basket" value={ugx(computed.basket)} />
             <StatCard label="Profit estimate" value={ugx(computed.profit)} />
           </div>
+          <p className="text-sm">Returns count on the day they were posted. Tender and product totals show completed sales before returns.</p>
+          <DataTable
+            rows={computed.days}
+            rowKey={row => row.day}
+            emptyMessage="No sales or returns in this date range."
+            columns={[
+              { key: "day", header: "Uganda date", render: row => row.day },
+              { key: "count", header: "Sales", render: row => String(row.count) },
+              { key: "gross", header: "Gross", render: row => ugx(row.gross) },
+              { key: "refunds", header: "Returns", render: row => ugx(row.refunds) },
+              { key: "net", header: "Net", render: row => ugx(row.net) },
+            ]}
+          />
           <div className="grid gap-4 md:grid-cols-2">
             <DataTable
               rows={computed.methods}
@@ -271,21 +330,32 @@ export function ReportsPanel() {
               ]}
             />
           </div>
-        </div>
+          </>}
+        </section>
       ) : null}
 
-      {active === "transaction-overview" ? (
-        <DataTable
-          rows={sales}
-          rowKey={(s) => s.id}
-          emptyMessage="No transactions recorded yet."
-          columns={[
-            { key: "date", header: "Date", render: (s) => s.created_at.slice(0, 16).replace("T", " ") },
-            { key: "status", header: "Status", render: (s) => s.status },
-            { key: "total", header: "Total", align: "right", numeric: true, render: (s) => ugx(s.total) },
-          ]}
-        />
-      ) : null}
+      {transactionsActive && (
+        <section aria-labelledby="transaction-report-heading" className="space-y-4">
+          <h2 id="transaction-report-heading" className="text-xl font-bold">Transactions</h2>
+          {dateControls}
+          {validPeriod && <>
+            <p className="text-sm">Voided sales show their original amount and contribute zero to net sales. Returns reduce net sales on their posting date.</p>
+            <StatCard label="Net transaction value" value={ugx(transactions.reduce((sum, row) => sum + row.net, 0))} />
+            <DataTable
+              rows={transactions}
+              rowKey={row => row.kind + ":" + row.reference}
+              emptyMessage="No transactions in this date range."
+              columns={[
+                { key: "date", header: "Uganda date and time", render: row => row.when },
+                { key: "reference", header: "Reference", render: row => <span className="break-all">{row.reference}</span> },
+                { key: "kind", header: "Type", render: row => row.kind },
+                { key: "amount", header: "Amount", align: "right", numeric: true, render: row => ugx(row.amount) },
+                { key: "net", header: "Net sales", align: "right", numeric: true, render: row => ugx(row.net) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "customer-overview" ? (
         <DataTable
@@ -419,7 +489,7 @@ export function ReportsPanel() {
           <StatCard label="Purchases paid" value={ugx(computed.statement.purchasesPaid)} />
           <StatCard
             label="Estimate after returns"
-            value={ugx(computed.statement.netCashFlow - computed.returnedValue)}
+            value={ugx(computed.statement.netCashFlow - computed.statementReturns)}
             deltaTone={computed.statement.netCashFlow >= 0 ? "teal" : "guava"}
           />
         </div>

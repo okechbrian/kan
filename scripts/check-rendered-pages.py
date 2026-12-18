@@ -150,6 +150,45 @@ with sync_playwright() as p:
                 transaction.onerror = () => { connection.close(); reject(transaction.error); };
             };
         })""")
+        factory = {"versions": [], "rows": []}
+        def factory_recipes(route):
+            products = [{"id": "frame", "name": "Steel frame", "unit": "pc", "active": True},
+                        {"id": "steel", "name": "Steel bar", "unit": "pc", "active": True}]
+            if route.request.method == "GET":
+                route.fulfill(json={"products": products, "versions": factory["versions"],
+                                    "stock": [{"id": "steel", "unit": "pc", "available": 12}]})
+                return
+            command = route.request.post_data_json
+            assert command["outputId"] == "frame" and command["yieldQty"] == 3
+            assert command["ingredients"] == [{"productId": "steel", "quantity": 1}]
+            assert command["actor"]["pin"] == "5678"
+            factory["shop"] = command["shopId"]
+            factory["versions"] = [{"id": "frame-v1", "version": 1, "yield_qty": 3, "output_unit": "pc",
+                                    "output_name": "Steel frame", "ingredients": [
+                                        {"productId": "steel", "name": "Steel bar", "quantity": 1, "unit": "pc",
+                                         "unitCost": 1017}
+                                    ]}]
+            route.fulfill(json={"id": "frame-v1"})
+
+        def factory_runs(route):
+            if route.request.method == "GET":
+                route.fulfill(json={"rows": factory["rows"], "next": "", "warehouses": []})
+                return
+            command = route.request.post_data_json
+            assert command["recipeId"] == "frame-v1" and command["shopId"] == factory["shop"]
+            assert command["runs"] == 2 and command["usable"] == 5
+            assert command["confirmed"] and command["actor"]["pin"] == "5678"
+            factory["rows"] = [{"id": "run-frame", "batch_code": command["code"], "product_name": "Steel frame",
+                                "unit": "pc", "qty_produced": 5, "cost_ugx": 2034, "notes": command["reason"],
+                                "manifest": {"day": "2026-12-17", "recipeVersion": 1, "wasteQty": 1,
+                                             "inputs": [{"name": "Steel bar", "quantity": 2, "unit": "pc",
+                                                         "batchCode": "STEEL-1", "unitCost": 1017}],
+                                             "outputs": [{"batchId": "frame-a", "quantity": 4, "unitCost": 407},
+                                                         {"batchId": "frame-b", "quantity": 1, "unitCost": 406}]}}]
+            route.fulfill(json={"id": "run-frame"})
+
+        context.route("**/api/platform/recipes*", factory_recipes)
+        context.route("**/api/platform/production*", factory_runs)
         for number, width in enumerate([360, 1440], start=1):
             page.set_viewport_size({"width": width, "height": 800})
             page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
@@ -255,6 +294,122 @@ with sync_playwright() as p:
             expect(order.get_by_text("Till sale furniture-till-sale · completed", exact=True)).to_be_visible()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             print(f"Furniture stock reservation, dispatch and cash delivery passed at {width}px", flush=True)
+            factory.update(versions=[], rows=[])
+            page.goto(args.base.rstrip("/") + "/app/verticals", wait_until="networkidle")
+            page.get_by_role("button", name="Factories", exact=True).click()
+            page.get_by_role("link", name="Open factory production", exact=True).click()
+            page.wait_for_url("**/app/production")
+            expect(page.get_by_role("heading", name="Recipes and bills of materials", exact=True)).to_be_visible()
+            page.get_by_role("combobox", name="Output product", exact=True).select_option("frame")
+            page.get_by_label("Batch yield (pc)", exact=True).fill("3")
+            page.get_by_role("combobox", name="Ingredient product", exact=True).select_option("steel")
+            page.get_by_role("button", name="Add ingredient", exact=True).click()
+            page.get_by_label("Owner PIN", exact=True).fill("5678")
+            page.get_by_role("button", name="Save recipe version", exact=True).click()
+            expect(page.get_by_text("Recipe version saved.", exact=True)).to_be_visible()
+            page.get_by_label("Number of batches", exact=True).fill("2")
+            expect(page.get_by_text("Steel frame · Version 1 · Expected 6 pc", exact=True)).to_be_visible()
+            code = f"FRAME-{number}"
+            page.get_by_label("Production batch code", exact=True).fill(code)
+            page.get_by_label("Usable output (pc)", exact=True).fill("5")
+            page.get_by_label("Reason for waste or lost output", exact=True).fill("One frame failed inspection")
+            page.get_by_role("checkbox", name="I confirm the ingredients were used and this usable output was counted").check()
+            page.get_by_label("Owner PIN for production", exact=True).fill("5678")
+            page.get_by_role("button", name="Post production run", exact=True).click()
+            page.get_by_text(f"{code} · Steel frame · 5 pc · 2026-12-17", exact=True).click()
+            expect(page.get_by_text("Recipe version 1 · Input cost UGX 2,034 · Waste 1 pc", exact=True)).to_be_visible()
+            expect(page.get_by_text("Steel bar · 2 pc · STEEL-1 · UGX 1,017 per pc", exact=True)).to_be_visible()
+            expect(page.get_by_text("frame-a · 4 pc at UGX 407 each", exact=True)).to_be_visible()
+            expect(page.get_by_text("frame-b · 1 pc at UGX 406 each", exact=True)).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            print(f"Factory BOM, counted output and batch history passed at {width}px", flush=True)
+            page.evaluate("""() => new Promise((resolve, reject) => {
+                const open = indexedDB.open('duuka');
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const connection = open.result;
+                    const tx = connection.transaction(['sales', 'sale_lines', 'tenders', 'stock_movements'], 'readwrite');
+                    const shop = localStorage.getItem('duuka_shop_id');
+                    const sales = tx.objectStore('sales');
+                    for (const [id, branch, at, total, status] of [
+                        ['report-before', shop, '2026-12-16T20:59:59Z', 9000, 'completed'],
+                        ['report-sale', shop, '2026-12-16T21:00:00Z', 12000, 'completed'],
+                        ['report-void', shop, '2026-12-17T11:00:00Z', 7000, 'voided'],
+                        ['report-foreign', 'other-branch', '2026-12-17T12:00:00Z', 99000, 'completed'],
+                        ['report-after', shop, '2026-12-17T21:00:00Z', 8000, 'completed'],
+                    ]) sales.put({id, shop_id: branch, created_at: at, total, status});
+                    tx.objectStore('sale_lines').put({id: 'report-line', sale_id: 'report-sale',
+                        product_id: 'fixture-item', qty: 3, unit_price: 4000, buying_price_snapshot: 1000, line_total: 12000});
+                    tx.objectStore('tenders').put({id: 'report-tender', sale_id: 'report-sale', method: 'cash', amount: 12000});
+                    tx.objectStore('stock_movements').put({id: 'ret:report:report-line', shop_id: shop,
+                        product_id: 'fixture-item', ref_id: 'report-sale', type: 'sale_return',
+                        created_at: '2026-12-17T20:59:59Z', qty_delta: 1});
+                    tx.oncomplete = () => { connection.close(); resolve(); };
+                    tx.onerror = () => { connection.close(); reject(tx.error); };
+                };
+            })""")
+            page.goto(args.base.rstrip("/") + "/app/reports", wait_until="networkidle")
+            report = page.get_by_role("region", name="Sales report", exact=True)
+            page.get_by_label("From date", exact=True).fill("2026-12-17")
+            page.get_by_label("To date", exact=True).fill("2026-12-17")
+            daily = report.get_by_role("row").filter(has_text="UGX 8,000").filter(has_text="2026-12-17")
+            expect(daily).to_contain_text("UGX 12,000")
+            expect(daily).to_contain_text("UGX 4,000")
+            expect(report.get_by_text("UGX 99,000", exact=True)).to_have_count(0)
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert csv.splitlines()[1:] == [
+                "2026-12-17,1,12000,4000,8000,Branch: Vertical profile fixture,2026-12-17,2026-12-17"
+            ], csv
+            page.evaluate("window.print = () => { window.reportPrinted = true; }")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(daily).to_be_visible()
+                expect(page.get_by_label("From date", exact=True)).to_be_hidden()
+                expect(page.get_by_role("navigation", name="Dashboard navigation").first).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            page.get_by_label("To date", exact=True).fill("2026-12-16")
+            expect(report.get_by_role("alert")).to_contain_text("Choose a valid date range")
+            expect(page.get_by_role("button", name="Export CSV", exact=True)).to_be_disabled()
+            print(f"Branch sales ledger, Uganda dates, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Transactions", exact=True).click()
+            transactions = page.get_by_role("region", name="Transactions", exact=True)
+            expect(transactions.get_by_label("From date", exact=True)).to_have_value("")
+            transactions.get_by_label("From date", exact=True).fill("2026-12-17")
+            transactions.get_by_label("To date", exact=True).fill("2026-12-17")
+            ledger_rows = transactions.get_by_role("row")
+            expect(ledger_rows).to_have_count(4)
+            expect(ledger_rows.filter(has_text="report-sale")).to_contain_text("2026-12-17 00:00:00")
+            expect(ledger_rows.filter(has_text="report-void")).to_contain_text("Voided sale")
+            expect(ledger_rows.filter(has_text="ret:report")).to_contain_text("Return")
+            expect(ledger_rows.filter(has_text="report-foreign")).to_have_count(0)
+            expect(transactions.get_by_text("UGX 8,000", exact=True)).to_be_visible()
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert [line.split(",")[:5] for line in csv.splitlines()[1:]] == [
+                ["2026-12-17 23:59:59", "Ref: ret:report", "Return", "4000", "-4000"],
+                ["2026-12-17 14:00:00", "Ref: report-void", "Voided sale", "7000", "0"],
+                ["2026-12-17 00:00:00", "Ref: report-sale", "Completed sale", "12000", "12000"],
+            ], csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(ledger_rows.filter(has_text="report-sale")).to_be_visible()
+                expect(transactions.get_by_label("From date", exact=True)).to_be_hidden()
+                expect(page.get_by_role("navigation", name="Dashboard navigation").first).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            transactions.get_by_label("To date", exact=True).fill("2026-12-16")
+            expect(transactions.get_by_role("alert")).to_contain_text("Choose a valid date range")
+            expect(page.get_by_role("button", name="Export CSV", exact=True)).to_be_disabled()
+            print(f"Transactions ledger, Uganda dates, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

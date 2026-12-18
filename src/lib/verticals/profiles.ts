@@ -36,7 +36,7 @@ export const VERTICALS: VerticalProfile[] = [
   { id: "agro", name: "Agro-based products", wave: 3, state: "available", summary: "Buy and sell produce in whole catalogue units, with dated lots and exact lot costs.", capabilities: ["batches"], reorderLevel: 5 },
   { id: "electrical", name: "Electrical & electronics", wave: 3, state: "available", summary: "Serial numbers and warranty records.", capabilities: ["serials"], reorderLevel: 3 },
   { id: "furniture", name: "Furniture shops", wave: 3, state: "available", summary: "Reserve furniture ordered online and track whole shipments through cash on delivery.", capabilities: ["delivery"], reorderLevel: 3 },
-  { id: "factories", name: "Factories", wave: 3, state: "planned", summary: "Recipes, BOM and production runs.", capabilities: ["recipes", "batches"], reorderLevel: 5 },
+  { id: "factories", name: "Factories", wave: 3, state: "available", summary: "Plan materials from versioned bills of materials, then post counted output and waste by batch.", capabilities: ["recipes", "batches"], reorderLevel: 5 },
 ];
 
 export function verticalById(id: string) {

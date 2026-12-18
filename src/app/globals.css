@@ -52,3 +52,14 @@
     @apply inline-flex items-center rounded-full bg-navy/5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-navy/75;
   }
 }
+
+@media print {
+  #dashboard-chrome:has(#ledger-report-print) > aside,
+  #dashboard-chrome:has(#ledger-report-print) > div > header {
+    display: none;
+  }
+
+  #dashboard-chrome:has(#ledger-report-print) > div {
+    padding-left: 0;
+  }
+}
