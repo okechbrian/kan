@@ -849,6 +849,26 @@ with sync_playwright() as p:
                 context.unroute("**/api/platform/staff-notifications?*", staff_notification_fixture)
                 context.unroute("**/api/platform/stock-notifications?*")
             print(f"Verified staff sign-in and sign-out notifications passed at {width}px", flush=True)
+            def least_purchased_fixture(route):
+                assert parse_qs(urlparse(route.request.url).query)["shop"] == [shop_id]
+                route.fulfill(json={"from": "2026-12-10", "to": "2026-12-16", "products": [
+                    {"id": "least-zero", "name": "Fixture zero sales", "unit": "kg", "net": 0},
+                    {"id": "least-three", "name": "Fixture tea", "unit": "pc", "net": 3},
+                ]})
+            context.route("**/api/platform/least-purchased?*", least_purchased_fixture)
+            try:
+                page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
+                least = page.get_by_role("region", name="Least purchased")
+                expect(least.get_by_text("2026-12-10 to 2026-12-16", exact=False)).to_be_visible()
+                expect(least.get_by_role("listitem")).to_have_text(["Fixture zero sales0 kg", "Fixture tea3 pc"])
+                preference = least.get_by_role("checkbox", name="Show least purchased on this device")
+                preference.uncheck()
+                expect(least.get_by_role("listitem")).to_have_count(0)
+                preference.check()
+                expect(least.get_by_role("listitem")).to_have_count(2)
+            finally:
+                context.unroute("**/api/platform/least-purchased?*", least_purchased_fixture)
+            print(f"Least-purchased alert and zero-sales entries passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

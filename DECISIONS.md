@@ -329,3 +329,7 @@ Brian chose server-verified cross-device staff alerts. Record successful staff P
 ### D115 — Step 43.03 stock exhaustion (2026-12-18)
 
 Use the same branch quantity ledger as Restock. Show one in-app event when an active product goes from positive stock to zero or below, and allow another event after recovery. Group entries posted at the same timestamp, keep the most recent 25 crossings within 14 days, and keep storefront sellable availability and expiry notifications as their own existing workflows.
+
+### D116 — Step 43.04 least-purchased notification (2026-12-18)
+
+Brian approved including zero-sales products. Show one daily in-app ranking for the previous seven completed Uganda calendar days, up to five active products with positive current branch ledger stock. Rank by completed sale units minus recorded line-return units posted in that window, with product name and ID as tie-breakers. Refresh the current ranking from synced data and keep the display preference on the device.
