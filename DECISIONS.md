@@ -269,3 +269,7 @@ Brian approved local Transactions report work. Use the authorized till branch an
 ### D104 Release through Step 41.02
 
 Brian approved bringing production through Step 41.02. Publish the locally verified factory, sales report and transactions changes together. Factory browser acceptance used mocked API responses. No later implementation step is authorized.
+
+### D105 Step 41.03 Customers and deni
+
+Use the authorized till branch and Uganda dates. Reconcile opening and closing deni to the signed ledger, with separate credit sales, collections and reversals for the selected period. Use the same rows for screen, CSV and print. Existing deferrals carry forward.

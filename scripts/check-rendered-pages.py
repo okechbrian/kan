@@ -348,6 +348,29 @@ with sync_playwright() as p:
                     tx.onerror = () => { connection.close(); reject(tx.error); };
                 };
             })""")
+            page.evaluate("""() => new Promise((resolve, reject) => {
+                const open = indexedDB.open('duuka');
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const connection = open.result;
+                    const tx = connection.transaction(['customers', 'deni_ledger'], 'readwrite');
+                    const shop = localStorage.getItem('duuka_shop_id');
+                    tx.objectStore('customers').put({id: 'report-customer', shop_id: shop, name: 'Deni fixture', balance: 90000});
+                    tx.objectStore('customers').put({id: 'foreign-customer', shop_id: 'other-branch', name: 'Foreign deni fixture'});
+                    for (const [id, branch, created_at, type, amount] of [
+                        ['before', shop, '2026-12-16T20:59:59Z', 'sale_credit', 12000],
+                        ['credit', shop, '2026-12-16T21:00:00Z', 'sale_credit', 6000],
+                        ['payment', shop, '2026-12-17T10:00:00Z', 'collection', -4000],
+                        ['void', shop, '2026-12-17T12:00:00Z', 'void', -1000],
+                        ['return', shop, '2026-12-17T20:59:59Z', 'sale_return', -2000],
+                        ['after', shop, '2026-12-17T21:00:00Z', 'collection', -5000],
+                        ['foreign', 'other-branch', '2026-12-17T10:00:00Z', 'sale_credit', 99000],
+                    ]) tx.objectStore('deni_ledger').put({id: 'report-deni-' + id, shop_id: branch,
+                        customer_id: 'report-customer', created_at, type, amount});
+                    tx.oncomplete = () => { connection.close(); resolve(); };
+                    tx.onerror = () => { connection.close(); reject(tx.error); };
+                };
+            })""")
             page.goto(args.base.rstrip("/") + "/app/reports", wait_until="networkidle")
             report = page.get_by_role("region", name="Sales report", exact=True)
             page.get_by_label("From date", exact=True).fill("2026-12-17")
@@ -410,6 +433,29 @@ with sync_playwright() as p:
             expect(transactions.get_by_role("alert")).to_contain_text("Choose a valid date range")
             expect(page.get_by_role("button", name="Export CSV", exact=True)).to_be_disabled()
             print(f"Transactions ledger, Uganda dates, CSV and print passed at {width}px", flush=True)
+            page.get_by_role("tab", name="Customers & deni", exact=True).click()
+            customers = page.get_by_role("region", name="Customers & deni", exact=True)
+            customers.get_by_label("From date", exact=True).fill("2026-12-17")
+            customers.get_by_label("To date", exact=True).fill("2026-12-17")
+            row = customers.get_by_role("row").filter(has_text="Deni fixture")
+            expect(row.get_by_role("cell")).to_have_text([
+                "Deni fixture", "UGX 12,000", "UGX 6,000", "UGX 4,000", "UGX 3,000", "UGX 11,000"
+            ])
+            expect(customers.get_by_text("Foreign deni fixture", exact=True)).to_have_count(0)
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV", exact=True).click()
+            csv = download.value.path().read_text(encoding="utf-8")
+            assert "Customer: Deni fixture,12000,6000,4000,3000,11000,Branch: Vertical profile fixture,2026-12-17,2026-12-17" in csv
+            page.evaluate("window.reportPrinted = false")
+            page.get_by_role("button", name="Print", exact=True).click()
+            assert page.evaluate("window.reportPrinted")
+            page.emulate_media(media="print")
+            try:
+                expect(row).to_be_visible()
+                expect(customers.get_by_label("From date", exact=True)).to_be_hidden()
+            finally:
+                page.emulate_media(media="screen")
+            print(f"Customer deni ledger, branch scope, CSV and print passed at {width}px", flush=True)
     finally:
         browser.close()
 if failures:

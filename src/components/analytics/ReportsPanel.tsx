@@ -4,7 +4,7 @@ import { ownerRows, permissionContext } from "../../lib/dashboard/access";
 
 import { useEffect, useMemo, useState } from "react";
 import { Download, Printer } from "lucide-react";
-import { db, type Customer, type ExpenseRecord, type Product, type PurchaseRecord, type StockTransfer, type User, type Warehouse } from "../../lib/db";
+import { db, type Customer, type DeniLedger, type ExpenseRecord, type Product, type PurchaseRecord, type StockTransfer, type User, type Warehouse } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import {
   averageBasket,
@@ -15,6 +15,7 @@ import {
 } from "../../lib/analytics/sales";
 import { salesReportDays, salesReportCsv, inSalesPeriod, validSalesPeriod } from "../../lib/analytics/sales-report";
 import { transactionRows, transactionCsv } from "../../lib/analytics/transactions-report";
+import { customerDeniCsv, customerDeniRows } from "../../lib/analytics/customer-deni-report";
 import { returnReport } from "../../lib/analytics/returns";
 import { stockAlerts } from "../../lib/analytics/alerts";
 import {
@@ -32,6 +33,7 @@ export function ReportsPanel() {
   const [active, setActive] = useState<ReportKey>("sales-report");
   const [returns,setReturns] = useState<ReturnType<typeof returnReport>>([]);
   const [sales, setSales] = useState<SaleLike[]>([]);
+  const [deniLedger, setDeniLedger] = useState<DeniLedger[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -45,16 +47,18 @@ export function ReportsPanel() {
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [transactionPeriod, setTransactionPeriod] = useState({ from: "", to: "" });
   const transactionsActive = active === "transaction-overview";
-  const datedReport = active === "sales-report" || transactionsActive;
-  const activePeriod = transactionsActive ? transactionPeriod : period;
-  const setActivePeriod = transactionsActive ? setTransactionPeriod : setPeriod;
+  const [customerPeriod, setCustomerPeriod] = useState({ from: "", to: "" });
+  const customersActive = active === "customer-overview";
+  const datedReport = active === "sales-report" || transactionsActive || customersActive;
+  const activePeriod = customersActive ? customerPeriod : transactionsActive ? transactionPeriod : period;
+  const setActivePeriod = customersActive ? setCustomerPeriod : transactionsActive ? setTransactionPeriod : setPeriod;
   const validPeriod = validSalesPeriod(activePeriod);
 
   useEffect(() => {
     async function load() {
       const actor = await permissionContext("view_reports");
       const [{ branch, saleRows, allTenders, allLines, stockMovements },
-        custRows,
+        [custRows, deniRows],
         expRows,
         cashMoves,
         prodRows,
@@ -76,7 +80,10 @@ export function ReportsPanel() {
           ]);
           return { branch, saleRows, allTenders, allLines, stockMovements };
         }),
-        ownerRows(db.customers, false, "view_reports"),
+        db.transaction("r", [db.customers, db.deni_ledger], () => Promise.all([
+          db.customers.where("shop_id").equals(actor.shopId).toArray(),
+          db.deni_ledger.where("shop_id").equals(actor.shopId).toArray(),
+        ])),
         ownerRows(db.expenses, false, "view_reports"),
         ownerRows(db.cash_movements, false, "view_reports"),
         ownerRows(db.products, false, "view_reports"),
@@ -124,6 +131,7 @@ export function ReportsPanel() {
         }));
       setExpenses([...expRows, ...cashExpenses].filter(row => row.shop_id === actor.shopId));
       setCustomers(custRows);
+      setDeniLedger(deniRows);
       setProducts(prodRows);
       setPurchases(purRows);
       setUsers(userRows);
@@ -168,6 +176,7 @@ export function ReportsPanel() {
     () => transactionRows(sales, returns, transactionPeriod),
     [sales, returns, transactionPeriod],
   );
+  const customerRows = useMemo(() => customerDeniRows(customers, deniLedger, customerPeriod), [customers, deniLedger, customerPeriod]);
   const dateControls = (
     <>
       <p className="text-sm">Branch: {branchName} · Uganda dates · {activePeriod.from || "Earliest"} to {activePeriod.to || "Latest"}</p>
@@ -192,6 +201,8 @@ export function ReportsPanel() {
       csv = salesReportCsv(branchName, period, computed.days);
     } else if (transactionsActive) {
       csv = transactionCsv(branchName, transactionPeriod, transactions);
+    } else if (customersActive) {
+      csv = customerDeniCsv(branchName, customerPeriod, customerRows);
     } else if (active === "refund-overview") {
       csv = toCsv(["Date", "Kind", "Reversed UGX"], [...returns.map(row=>[row.created_at,"Return",row.total]),...computed.voided.map(row=>[row.created_at,"Void",row.total])]);
     } else if (active === "inventory-overview") {
@@ -357,18 +368,28 @@ export function ReportsPanel() {
         </section>
       )}
 
-      {active === "customer-overview" ? (
-        <DataTable
-          rows={customers}
-          rowKey={(c) => c.id}
-          emptyMessage="No customers recorded yet."
-          columns={[
-            { key: "name", header: "Customer", render: (c) => c.name },
-            { key: "phone", header: "Phone", render: (c) => c.phone || "—" },
-            { key: "balance", header: "Deni owed", align: "right", numeric: true, render: (c) => ugx(c.balance) },
-          ]}
-        />
-      ) : null}
+      {customersActive && (
+        <section className="space-y-4" aria-labelledby="customer-report-heading">
+          <h2 id="customer-report-heading" className="text-xl font-bold">Customers &amp; deni</h2>
+          {dateControls}
+          {validPeriod && <>
+            <StatCard label="Closing deni" value={ugx(customerRows.reduce((total, row) => total + row.closing, 0))} />
+            <DataTable
+              rows={customerRows}
+              rowKey={row => row.id}
+              emptyMessage="Add a customer at the till to start tracking deni."
+              columns={[
+                { key: "name", header: "Customer", render: row => row.name },
+                { key: "opening", header: "Opening", align: "right", render: row => ugx(row.opening) },
+                { key: "credit", header: "Credit sales", align: "right", render: row => ugx(row.credit) },
+                { key: "collections", header: "Collections", align: "right", render: row => ugx(row.collections) },
+                { key: "reversals", header: "Reversals", align: "right", render: row => ugx(row.reversals) },
+                { key: "closing", header: "Closing", align: "right", render: row => ugx(row.closing) },
+              ]}
+            />
+          </>}
+        </section>
+      )}
 
       {active === "expense-overview" ? (
         <DataTable
