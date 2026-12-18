@@ -8,6 +8,7 @@ import { Bell } from "lucide-react";
 import { db } from "../../lib/db";
 import { ugx } from "../../lib/money";
 import { deniAlerts, expiryAlerts, stockAlerts } from "../../lib/analytics/alerts";
+import { StockNotifications } from "./StockNotifications";
 import { StaffNotifications } from "./StaffNotifications";
 import { NewOrderNotifications } from "./NewOrderNotifications";
 import { StatusBadge } from "../site/StatusBadge";
@@ -40,7 +41,7 @@ export function NotificationsPanel() {
       for (const s of stockAlerts(products)) {
         feed.push({
           id: `stk-${s.productId}`,
-          kind: "Low stock",
+          kind: s.level === "out" ? "Out of stock now" : "Low stock",
           title: `${s.name} (${s.quantity} left)`,
           detail: s.level === "out" ? "Out of stock — restock soon." : "Below reorder level.",
           href: "/app/products",
@@ -111,6 +112,7 @@ export function NotificationsPanel() {
 
       <NewOrderNotifications />
       <StaffNotifications />
+      <StockNotifications />
 
       {loading ? (
         <div className="card text-sm text-navy/60">Checking shop notifications...</div>

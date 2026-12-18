@@ -828,14 +828,26 @@ with sync_playwright() as p:
                     {"id": "staff-fixture-login", "kind": "login", "name": "Remote staff", "created_at": "2026-12-16T21:00:00Z"},
                 ]})
             context.route("**/api/platform/staff-notifications?*", staff_notification_fixture)
+            context.route("**/api/platform/stock-notifications?*", lambda route: route.fulfill(json={"events": [{
+                "id": "fixture-stock", "productId": "stock-product", "name": "Fixture sugar", "unit": "kg",
+                "after": -2, "posted": "2026-12-16T21:00:00Z",
+            }]}))
             try:
                 page.goto(args.base.rstrip("/") + "/app/notifications", wait_until="networkidle")
                 staff_feed = page.get_by_role("region", name="Staff sign-ins and sign-outs")
                 expect(staff_feed.get_by_text("Remote staff signed in", exact=True)).to_have_count(1)
                 expect(staff_feed.get_by_text("Remote staff signed out", exact=True)).to_have_count(1)
                 expect(staff_feed.get_by_text("2026-12-17 · Server verified", exact=True)).to_have_count(2)
+                stock_feed = page.get_by_role("region", name="Stock exhaustion")
+                expect(stock_feed.get_by_text("2026-12-17 · -2 kg when posted", exact=True)).to_be_visible()
+                preference = stock_feed.get_by_role("checkbox", name="Show stock exhaustion on this device")
+                preference.uncheck()
+                expect(stock_feed.get_by_text("Fixture sugar", exact=True)).to_have_count(0)
+                preference.check()
+                expect(stock_feed.get_by_text("Fixture sugar", exact=True)).to_have_count(1)
             finally:
                 context.unroute("**/api/platform/staff-notifications?*", staff_notification_fixture)
+                context.unroute("**/api/platform/stock-notifications?*")
             print(f"Verified staff sign-in and sign-out notifications passed at {width}px", flush=True)
     finally:
         browser.close()

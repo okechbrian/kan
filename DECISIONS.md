@@ -325,3 +325,7 @@ Use the accepted online checkout as the durable notification event, keyed by its
 ### D114 — Step 43.02 verified staff activity (2026-12-18)
 
 Brian chose server-verified cross-device staff alerts. Record successful staff PIN sign-ins and explicit till locks on the paired device. Verify the branch token and staff PIN before exposing an event to remote owners. Match the sign-out to its verified sign-in and deduplicate replays. Unverified events stay visible in the till’s local history and are never sent later from an offline queue.
+
+### D115 — Step 43.03 stock exhaustion (2026-12-18)
+
+Use the same branch quantity ledger as Restock. Show one in-app event when an active product goes from positive stock to zero or below, and allow another event after recovery. Group entries posted at the same timestamp, keep the most recent 25 crossings within 14 days, and keep storefront sellable availability and expiry notifications as their own existing workflows.
