@@ -36,7 +36,8 @@ async function report(token: string, body: string) {
 export async function beginStaffPresence(shopId: string, userId: string, pin: string) {
   const id = generateId();
   const token = getDeviceToken();
-  sessionStorage.setItem(localSessionKey, [shopId, userId, id].join("|"));
+  try { globalThis.sessionStorage?.setItem(localSessionKey, [shopId, userId, id].join("|")); }
+  catch { /* Activity can still be recorded without tab storage. */ }
   presence = { id, shopId, userId, confirmed: token
     ? report(token, JSON.stringify({ sessionId: id, shopId, kind: "login", actor: { id: userId, pin } }))
     : Promise.resolve(false) };
@@ -45,7 +46,10 @@ export async function beginStaffPresence(shopId: string, userId: string, pin: st
 
 export function endStaffPresence(shopId: string, userId: string) {
   const current = presence?.shopId === shopId && presence.userId === userId ? presence : null;
-  const [localShop, localUser, localId] = (sessionStorage.getItem(localSessionKey) ?? "").split("|");
+  let localSession = "";
+  try { localSession = globalThis.sessionStorage?.getItem(localSessionKey) ?? ""; }
+  catch { /* Use the in-memory session when tab storage is blocked. */ }
+  const [localShop, localUser, localId] = localSession.split("|");
   const id = current?.id ?? (localShop === shopId && localUser === userId && localId ? localId : generateId());
   const proof = getSyncProof();
   const token = getDeviceToken();
@@ -59,5 +63,6 @@ export function endStaffPresence(shopId: string, userId: string) {
 
 export function resetStaffPresence() {
   presence = null;
-  if (typeof sessionStorage !== "undefined") sessionStorage.removeItem(localSessionKey);
+  try { globalThis.sessionStorage?.removeItem(localSessionKey); }
+  catch { /* Locking the till must also work without tab storage. */ }
 }

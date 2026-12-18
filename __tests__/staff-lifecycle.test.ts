@@ -16,6 +16,7 @@ beforeEach(async()=>{
   values=new Map();
   vi.stubGlobal("window",{dispatchEvent:vi.fn()});
   vi.stubGlobal("navigator",{onLine:false});
+  vi.stubGlobal("sessionStorage",undefined);
   vi.stubGlobal("localStorage",{getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>values.set(key,value),removeItem:(key:string)=>values.delete(key)});
   await seedDemoData();
   const owner=(await db.users.toArray())[0],shop=(await db.shops.toArray())[0];
