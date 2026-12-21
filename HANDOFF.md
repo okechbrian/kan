@@ -551,3 +551,11 @@ Apply `KAN_SERIAL_SCHEMA=1 node scripts/apply-serial-schema.cjs` on a new databa
 ## Step 40.15 furniture shops
 
 Choose Furniture shops under Business type. Publish furniture through the paired branch catalogue and share its buyer link. Open Furniture deliveries to confirm and reserve the requested goods, prepare and dispatch the whole shipment, and share its private tracking link. When all goods are handed over and exact cash is in the synced open till, record delivery to post the ordinary linked sale. Dispatched orders can be cancelled after all goods return. Deposits are deferred.
+
+## Step 46 / K46 PWA installation and upgrades (D121)
+
+The old worker cached incomplete pages, activated during a shift and removed unrelated caches. Scope: public worker and manifest, release identifier, installation and recovery screens, registration, migration and browser tests. Dependencies: secure origin, Cache Storage, IndexedDB and an install-capable browser. Test with an isolated shop, offline cash sale and pending outbox. Restart offline, reject a broken update, activate a complete update after closing tabs and compare the books and queued records. Physical phone verification pending.
+
+Open Download → Install instructions or More → Install Kan on a secure origin. Connect the branch online and wait for offline readiness. Use Check for updates, finish sales, back up and close every Kan tab to activate a waiting release. Reopen /pos. Retry interrupted updates online without clearing storage.
+
+Local verification: lint, production build, standalone typecheck, 403 tests passed (33 skipped). The v1 IndexedDB migration kept the sale, stock and pending payload. Run python scripts/check-pwa.py --port 3100 against a production build on localhost. Chrome at 360px passed manifest/installability, offline launch and a UGX 5,000 sale, failed-update recovery, activation after closing tabs, offline owner unlock, unchanged books/outbox and unrelated cache retention. No physical installation or phone upgrade claimed.

@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   description:
     "Kan is a commerce platform for Ugandan shops by Pwata Inc: sell offline at the counter, keep stock and credit straight, and grow online.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg" },
+  icons: { icon: "/icon.svg", apple: "/kan-192.png" },
   appleWebApp: { capable: true, title: "Kan", statusBarStyle: "default" },
 };
 

@@ -64,7 +64,7 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K43 / 43 | Seven notification types / O | NotificationsPanel, analytics alerts; partial | Real event delivery, preferences and retries | Each named event below deduplicates on replay |
 | K44 / 44 | Scheduled reports / H | Verified deployed for in-app daily branch sales and CSV (see HANDOFF.md, 2026-12-21) | Vercel Schedules, owner access, synced branch ledger and Uganda day bounds. Email and SMS deferred. | Schedule delivers correct tenant report; failure retries |
 | K45 / 45 | Subscription lifecycle / H | `src/lib/platform/plans.ts`, pricing, BillingPanel; partial | Real provider, trial/renewal/dunning/cancel/referrals | Quotas enforced server-side; renewal replay bills once |
-| K46 / 46 | PWA install/update / H,K | `public/`; partial | Device install, migration and recovery proof | Offline restart/update preserves books and outbox |
+| K46 / 46 | PWA install/update / H,K | D121 browser and migration checks passed locally, see HANDOFF.md | Physical phone install, restart, upgrade and recovery pending | Offline restart/update preserves books and outbox |
 | K47 / 47 | Android / H | Packaging scope only; unverified | Signed client, device and store account | Install, sell offline, sync and upgrade |
 | K48 / 48 | iOS / H | Packaging scope only; unverified | Signing, Apple account and device | Install, sell offline, sync and upgrade |
 | K49 / 49 | Windows / H | Packaging scope only; unverified | Installer, signing and updater | Install and upgrade preserve books |

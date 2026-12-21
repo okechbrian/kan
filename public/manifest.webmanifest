@@ -5,10 +5,12 @@
   "start_url": "/pos",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "id": "/pos",
   "background_color": "#FAFAFF",
   "theme_color": "#070D35",
   "icons": [
+    { "src": "/kan-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/kan-512.png", "sizes": "512x512", "type": "image/png" },
     {
       "src": "/icon.svg",
       "sizes": "any",

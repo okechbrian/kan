@@ -69,7 +69,12 @@ describe("Kan R8 — installable shell", () => {
     const manifest = read("public/manifest.webmanifest");
     expect(manifest).toContain('"display": "standalone"');
     expect(manifest).toContain('"start_url": "/pos"');
-    expect(read("public/sw.js")).toContain('caches.match("/offline")');
+    expect(read("public/sw.js")).toContain('cache.match("/offline")');
+    for (const size of [192, 512]) {
+      const icon = JSON.parse(manifest).icons.find((item: { sizes: string }) => item.sizes === `${size}x${size}`);
+      const bytes = readFileSync(join(root, "public", icon.src));
+      expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([size, size]);
+    }
     expect(read("src/app/layout.tsx")).toContain("ServiceWorkerRegister");
   });
 });

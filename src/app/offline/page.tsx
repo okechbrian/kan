@@ -10,8 +10,7 @@ export default function OfflinePage() {
       </span>
       <h1 className="text-2xl font-black text-ink">You are offline</h1>
       <p className="max-w-sm text-sm leading-relaxed text-ink/60">
-        Pages you have already opened may still work. Open the till to keep selling — a
-        failed connection never blocks a sale.
+        Open your connected till to keep selling. Reconnect for online tools. Keep your browser data to protect unsynced sales.
       </p>
       <Link href="/pos" className="btn-primary">
         Open the till

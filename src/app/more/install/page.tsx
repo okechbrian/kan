@@ -1,3 +1,4 @@
+import { InstallControls } from "../../../components/pwa/ServiceWorkerRegister";
 import Link from "next/link";
 import { StatusBadge } from "../../../components/site/StatusBadge";
 
@@ -19,10 +20,11 @@ export default function InstallPage() {
             <StatusBadge state="now" />
           </div>
           <p className="mt-2 text-sm leading-relaxed text-ink/60">
-            Open this site in your phone browser, use the browser menu, then choose
-            &ldquo;Add to Home screen&rdquo;. The till opens like an app and works offline
-            after the first visit.
+            Connect your branch online first. On Android or desktop, choose Install Kan or
+            use the browser menu. On iPhone, open Safari and choose Share → Add to Home Screen.
+            Open the installed app online and check your branch before disconnecting.
           </p>
+          <InstallControls />
           <Link href="/pos" className="btn-secondary mt-4 text-sm">
             Open the till
           </Link>
@@ -50,7 +52,7 @@ export default function InstallPage() {
           <h2 className="text-base font-bold">Offline safety</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink/60">
             Clearing browser data deletes the shop books on that device until backup or
-            sync exists. Export a JSON backup regularly from the till.
+            sync exists. Export a JSON backup regularly from the till. If an update fails, reconnect and check again. If the books are missing, use Restore backup on an empty till, then unlock with the saved PIN.
           </p>
           <Link href="/offline" className="btn-secondary mt-4 text-sm">
             See the offline page

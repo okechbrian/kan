@@ -349,3 +349,7 @@ Use the same completed Uganda date window and posted sale/return ledger as least
 ### D120 — Step 44 daily sales reports in-app (2026-12-18)
 
 Brian selected an in-app Reports inbox. Owners opt the paired branch into the previous completed Uganda business day’s sales report. Save one tenant-scoped snapshot per branch and day with a CSV export, retry failed generations on later scheduler runs, and preserve saved figures as generated from synced books. Resend, SMS and other external delivery remain deferred.
+
+### D121 — Step 46 before subscription billing (2026-12-21)
+
+Brian approved PWA installation and upgrades ahead of Step 45. Billing stays blocked on a real provider. Physical phone acceptance stays pending by request. Keep all previous deferrals and the offline till rules.

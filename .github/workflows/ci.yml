@@ -54,6 +54,7 @@ jobs:
             if curl -fsS http://localhost:3100/ > /dev/null; then break; fi
             sleep 1
           done
+          python scripts/check-pwa.py --port 3100
           npm run check:render
           python scripts/check-till-workflow.py --base http://localhost:3100 --groceries
           python scripts/check-till-workflow.py --base http://localhost:3100 --width 1440
