@@ -563,3 +563,5 @@ Local verification: lint, production build, standalone typecheck, 403 tests pass
 ## Step 47 / K47 Android client (D122)
 
 Gap: no Android project or installable artifact. Work in clients/android and the Android build workflow. Dependencies: Expo, React Native WebView, Android SDK, a test signing key, and a device. Pair an isolated branch online, check offline readiness, unlock offline and sell, then reconnect and reconcile the synced sale and stock. Upgrade without uninstalling, verify the queue survives and replay is idempotent. No live merchant fixtures or Play release.
+
+Step 47 preview 728fb02 produced a non-debuggable API 36 standalone Android release. Local Android tools verified the preview package and v2/v3 signatures with this PC’s test key. CI 50807432304 passed. The first emulator timed out before device detection. The emulator now runs on a separate runner with a bounded boot check. For build, signing, device acceptance and Play gates see clients/android/README.md. No phone or store acceptance claimed.
