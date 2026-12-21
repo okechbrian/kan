@@ -69,8 +69,13 @@ jobs:
           sudo chown "$(id -u)" /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" > /dev/null
-          avdmanager create avd -n kan_ci -k "system-images;android-35;google_apis;x86_64" --force <<< no
-          df -h .
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -p "$ANDROID_AVD_HOME/kan_ci.avd" -n kan_ci -k "system-images;android-35;google_apis;x86_64" --force <<< no
+          test -s "$ANDROID_AVD_HOME/kan_ci.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/kan_ci.avd" > "$ANDROID_AVD_HOME/kan_ci.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx kan_ci
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd kan_ci -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader -no-metrics -camera-back none -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
