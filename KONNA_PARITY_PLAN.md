@@ -62,7 +62,7 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K41 / 41 | Twelve reports / H | `src/lib/analytics/suite.ts`; partial | Complete source-specific queries/filters/export | Each report reconciles known ledgers, dates and branch |
 | K42 / 42 | Live dashboard / H | LiveDashboardPanel; partial | Real cross-device KPI deltas/channels | Dashboard equals accepted report fixtures |
 | K43 / 43 | Seven notification types / O | NotificationsPanel, analytics alerts; partial | Real event delivery, preferences and retries | Each named event below deduplicates on replay |
-| K44 / 44 | Scheduled reports / H | Analytics helpers; unverified | Scheduler, delivery provider and Uganda day bounds | Schedule delivers correct tenant report; failure retries |
+| K44 / 44 | Scheduled reports / H | Verified deployed for in-app daily branch sales and CSV (see HANDOFF.md, 2026-12-21) | Vercel Schedules, owner access, synced branch ledger and Uganda day bounds. Email and SMS deferred. | Schedule delivers correct tenant report; failure retries |
 | K45 / 45 | Subscription lifecycle / H | `src/lib/platform/plans.ts`, pricing, BillingPanel; partial | Real provider, trial/renewal/dunning/cancel/referrals | Quotas enforced server-side; renewal replay bills once |
 | K46 / 46 | PWA install/update / H,K | `public/`; partial | Device install, migration and recovery proof | Offline restart/update preserves books and outbox |
 | K47 / 47 | Android / H | Packaging scope only; unverified | Signed client, device and store account | Install, sell offline, sync and upgrade |
