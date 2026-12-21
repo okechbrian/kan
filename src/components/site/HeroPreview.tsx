@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, BarChart3, CheckCircle2, ShoppingBag, Store } from "lucide-react";
-import { KanLogo } from "../brand/KanLogo";
+import { AlertTriangle, BarChart3, Minus, Plus, Store } from "lucide-react";
+import { ugx } from "../../lib/money";
 
 const DEMO_BARS = [
   { day: "Mon", pct: 48, amount: "UGX 195,000" },
@@ -15,36 +15,27 @@ const DEMO_BARS = [
 ];
 
 export function HeroPreview() {
-  const [view, setView] = useState<"overview" | "till">("overview");
+  const [view, setView] = useState<"overview" | "till">("till");
+  const [quantities, setQuantities] = useState([2, 1, 0]);
+  const items = [
+    { name: "Sugar · 1 kg", price: 5000 },
+    { name: "Bar soap", price: 3500 },
+    { name: "Cooking oil · 1 L", price: 8500 },
+  ];
+  const total = items.reduce((sum, item, i) => sum + item.price * quantities[i], 0);
 
   return (
-    <div className="rounded-3xl border border-navy/10 bg-white p-4 shadow-2xl shadow-navy/10 sm:p-5">
+    <div className="rounded-3xl bg-white p-4 shadow-2xl sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 pb-3">
-        <div className="flex items-center gap-2.5">
-          <KanLogo variant="navy" className="h-5 w-auto min-w-[80px]" />
-          <span className="rounded-full bg-guava-soft px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-navy">
-            Demo
-          </span>
-        </div>
-        <div className="flex gap-1 rounded-xl bg-softwhite p-1">
-          <button
-            type="button"
-            onClick={() => setView("overview")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-              view === "overview" ? "bg-navy text-softwhite" : "text-navy/65 hover:text-navy"
-            }`}
-          >
-            Dashboard
-          </button>
-          <button
-            type="button"
-            onClick={() => setView("till")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-              view === "till" ? "bg-navy text-softwhite" : "text-navy/65 hover:text-navy"
-            }`}
-          >
-            Counter till
-          </button>
+        <strong className="text-sm">Kan demo</strong>
+        <div className="flex rounded-xl bg-softwhite p-1">
+          {(["till", "overview"] as const).map((tab) => (
+            <button key={tab} type="button" aria-pressed={view === tab}
+              onClick={() => setView(tab)}
+              className={`min-h-11 rounded-lg px-3 text-sm font-bold ${view === tab ? "bg-navy text-white" : "text-navy/75 hover:text-navy"}`}>
+              {tab === "till" ? "Till" : "Dashboard"}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -121,40 +112,36 @@ export function HeroPreview() {
           </div>
         </div>
       ) : (
-        <div className="mt-4 space-y-3">
-          <div className="rounded-xl border border-navy/10 bg-softwhite p-3">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 text-xs font-bold text-navy">
-                <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                Active Cart (Demo)
-              </span>
-              <span className="rounded-full bg-teal-soft px-2 py-0.5 text-[10px] font-bold text-navy">
-                Offline ready
-              </span>
-            </div>
-            <div className="mt-3 space-y-2 text-xs">
-              <div className="flex justify-between text-navy">
-                <span>Sugar 1kg × 2</span>
-                <span className="ugx-amount font-bold">UGX 10,000</span>
-              </div>
-              <div className="flex justify-between text-navy">
-                <span>Bar soap × 1</span>
-                <span className="ugx-amount font-bold">UGX 3,500</span>
-              </div>
-              <div className="flex justify-between border-t border-navy/10 pt-2 text-sm font-bold text-navy">
-                <span>Total due</span>
-                <span className="ugx-amount">UGX 13,500</span>
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-navy px-4 py-3 text-xs text-softwhite">
-            <span className="flex items-center gap-1.5 font-bold">
-              <CheckCircle2 className="h-4 w-4 text-teal" aria-hidden="true" />
-              Cash · MTN MoMo · Airtel · Credit (deni)
-            </span>
-            <span className="rounded-full bg-teal px-2.5 py-0.5 font-bold text-navy">
-              Available now
-            </span>
+        <div>
+          <p className="mt-4 text-sm text-navy/75">Try a sale. Change the quantities to see the total.</p>
+          <ul className="divide-y divide-dashed divide-navy/20">
+            {items.map(({ name, price }, i) => (
+              <li key={name} className="flex items-center justify-between gap-2 py-3">
+                <div>
+                  <p className="text-sm font-bold sm:text-base">{name}</p>
+                  <p className="text-sm text-navy/70">{ugx(price)}</p>
+                </div>
+                <div className="flex items-center">
+                  {([-1, 1] as const).map((step) => {
+                    const Icon = step === 1 ? Plus : Minus;
+                    return (
+                      <div className="flex items-center" key={step}>
+                        {step === 1 && <span className="w-9 text-center font-bold tabular-nums">{quantities[i]}</span>}
+                        <button type="button" aria-label={`${step === 1 ? "Add" : "Remove"} ${name}`}
+                          disabled={step === 1 ? quantities[i] >= 99 : !quantities[i]}
+                          onClick={() => setQuantities(current => current.map((qty, j) => j === i ? qty + step : qty))}
+                          className="grid h-11 w-11 place-items-center rounded-xl bg-teal-soft hover:bg-teal disabled:opacity-40">
+                          <Icon size={18} aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t-2 border-navy pt-4 font-bold">
+            Total <output className="text-xl tabular-nums sm:text-2xl">{ugx(total)}</output>
           </div>
         </div>
       )}

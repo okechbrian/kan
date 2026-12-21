@@ -146,8 +146,8 @@ export default function SetupPage() {
 
   if (shopCode) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-kan-navy p-4">
-        <div className="w-full max-w-sm rounded-2xl bg-kan-white p-6 text-center shadow-xl">
+      <main className="flex min-h-screen items-center justify-center bg-navy p-4">
+        <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
           <KanLogo
             variant="navy"
             className="mx-auto mb-3 h-7 w-auto min-w-[80px]"
@@ -175,8 +175,8 @@ export default function SetupPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-kan-navy p-4">
-      <div className="w-full max-w-sm rounded-2xl bg-kan-white p-6 shadow-xl">
+    <main className="flex min-h-screen items-center justify-center bg-navy p-4">
+      <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
         <div className="mb-6 flex flex-col items-center">
           <KanLogo variant="navy" className="h-8 w-auto min-w-[80px]" />
           <p className="mt-1.5 text-xs font-medium text-kan-navy/60">
@@ -186,25 +186,18 @@ export default function SetupPage() {
 
         {mode === "choose" && (
           <div className="space-y-3">
-            <p className="mb-4 text-center text-sm text-kan-navy/70">
-              Set up your offline till
+            <h1 className="text-center text-2xl font-bold text-navy">Set up your till</h1>
+            <p className="pb-2 text-center text-sm text-navy/75">
+              Already use Kan? Ask the owner to connect this browser to your branch. Staff can then unlock the till with a PIN.
             </p>
-            <BackupButton emptyOnly />
-            <Link href="/app/workspace" className="btn-secondary w-full">Connect a cloud workspace branch</Link>
-            <button
-              type="button"
-              onClick={() => setMode("create")}
-              className="min-h-[48px] w-full rounded-xl bg-kan-navy py-3 font-bold text-kan-white active:opacity-90"
-            >
-              Create new shop
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode("join")}
-              className="min-h-[48px] w-full rounded-xl border border-kan-navy/25 bg-white py-3 font-bold text-kan-navy active:bg-kan-navy/5"
-            >
+            <button type="button" onClick={() => setMode("join")} className="btn-primary w-full">
               Join existing shop
             </button>
+            <button type="button" onClick={() => setMode("create")} className="btn-secondary w-full">
+              Create new shop
+            </button>
+            <BackupButton emptyOnly />
+            <Link href="/" className="btn-quiet w-full">Back to Kan</Link>
           </div>
         )}
 

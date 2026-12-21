@@ -30,20 +30,12 @@ import { StatusBadge } from "../components/site/StatusBadge";
 import { ugx } from "../lib/money";
 import { KAN_HARDWARE_DEVICES } from "../lib/platform/pricing";
 
-const MODULE_STRIP = [
-  "Booking & Service Commerce",
-  "Expenses",
-  "Analytics",
-  "Checkout & Payment",
-  "Warehouse",
-  "Inventory",
-  "Social Store",
-  "Discover Merchants",
-  "Online Store",
-  "POS Machines",
-  "Point of Sale",
-  "Loyalty & Rewards",
-  "Multi-staff Support",
+const SHORTCUTS = [
+  { label: "Sell offline", href: "/manage-sales", Icon: ShoppingBag },
+  { label: "Track stock", href: "/manage-inventory", Icon: Package },
+  { label: "Sell online", href: "/onlineshop", Icon: Globe },
+  { label: "Review sales", href: "/business-analytics", Icon: BarChart3 },
+  { label: "Business types", href: "/supported", Icon: Store },
 ];
 
 const CORE_MODULES = [
@@ -52,7 +44,7 @@ const CORE_MODULES = [
     title: "Online Store",
     description:
       "Publish a shareable shop link synced directly with your stock. Out-of-stock and expired items stay hidden.",
-    state: "soon" as const,
+    state: "now" as const,
     href: "/onlineshop",
   },
   {
@@ -67,7 +59,7 @@ const CORE_MODULES = [
     icon: <ShoppingBag className="h-5 w-5" />,
     title: "Point of Sale",
     description:
-      "Sell at the counter offline with big product tiles, cash, MTN/Airtel MoMo, split pay and customer credit (deni).",
+      "Sell at the counter offline with big product tiles, cash, manual MoMo records, split payments and customer credit (deni).",
     state: "now" as const,
     href: "/manage-sales",
   },
@@ -83,7 +75,7 @@ const CORE_MODULES = [
     icon: <Share2 className="h-5 w-5" />,
     title: "Social Store",
     description:
-      "Share products straight to WhatsApp and social channels with integer UGX pricing and direct order links.",
+      "Share products straight to WhatsApp and social channels with UGX prices and direct order links.",
     state: "soon" as const,
     href: "/onlineshop",
   },
@@ -108,7 +100,7 @@ const ONE_VIEW_MODULES = [
     icon: <CalendarCheck className="h-5 w-5" />,
     title: "Booking & Service Commerce",
     description: "Appointments, staff schedules and service tickets for salons, spas and laundries.",
-    state: "soon" as const,
+    state: "now" as const,
   },
   {
     icon: <UserCheck className="h-5 w-5" />,
@@ -120,7 +112,7 @@ const ONE_VIEW_MODULES = [
     icon: <HeartHandshake className="h-5 w-5" />,
     title: "Loyalty & Rewards",
     description: "Phone-first customer register, purchase history, deni ledger and returning-buyer rewards.",
-    state: "soon" as const,
+    state: "now" as const,
   },
   {
     icon: <Receipt className="h-5 w-5" />,
@@ -141,63 +133,47 @@ export default function HomePage() {
     <>
       <SiteHeader />
       <main>
-        <section className="section pb-12 pt-10 sm:pt-16">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-navy/10 bg-white px-3 py-1.5 text-xs font-bold text-navy shadow-sm">
-                <span className="h-2 w-2 rounded-full bg-guava" aria-hidden="true" />
-                Built for Ugandan shops · Pwata Inc
-              </div>
-              <h1 className="mt-5 text-4xl font-bold leading-[1.08] tracking-tight text-navy sm:text-6xl">
-                Your shop,
-                <br />
-                in one place.
+        <section className="bg-navy text-white">
+          <div className="section grid items-center gap-10 py-10 sm:py-16 lg:grid-cols-2 lg:gap-16 lg:py-20">
+            <div>
+              <h1 className="max-w-lg text-[2.75rem] font-bold leading-[1.06] tracking-[-0.045em] sm:text-6xl lg:text-[4.25rem]">
+                Keep selling <span className="text-teal">even offline.</span>
               </h1>
-              <p className="mt-5 max-w-xl text-base leading-relaxed text-navy/75 sm:text-lg">
-                Sell at the counter even when the network drops. Keep stock, mobile money
-                and customer credit (deni) straight, and expand into an online store as
-                your shop grows.
+              <p className="mt-5 max-w-md text-base leading-relaxed text-white/85 sm:text-lg">
+                Run your Ugandan shop from a phone or computer. Record cash, mobile money and deni at the counter. Sales sync when you reconnect.
               </p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Link href="/pos" className="btn-primary">
-                  Open your till
+              <div className="mt-7 flex flex-wrap items-center gap-4">
+                <Link href="/pos" className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-teal px-5 font-bold text-navy hover:bg-teal-dark">
+                  Open your till <span aria-hidden="true">→</span>
                 </Link>
-                <Link href="/app/signup" className="btn-secondary">
-                  Get started
-                </Link>
-                <Link href="/discover" className="btn-quiet">
-                  Shop merchants
+                <Link href="/app/signup" className="inline-flex min-h-12 items-center font-bold underline decoration-teal underline-offset-4">
+                  Create account
                 </Link>
               </div>
-              <p className="mt-4 text-xs text-navy/60">
-                Kan is a product of Pwata Inc. Preview panels are clearly labelled Demo;
-                all currency values are integer UGX.
+              <p className="mt-4 text-sm leading-relaxed text-white/75">
+                First time on this device? Open your till to connect a branch or set up a new shop.
               </p>
             </div>
-            <div className="lg:col-span-6">
+            <div className="min-w-0 text-navy">
               <HeroPreview />
             </div>
           </div>
         </section>
 
-        <section className="border-y border-navy/10 bg-white py-5">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2 px-4 sm:px-6">
-            {MODULE_STRIP.map((item) => (
-              <span
-                key={item}
-                className="rounded-full border border-navy/10 bg-softwhite px-3.5 py-1.5 text-xs font-bold text-navy/80"
-              >
-                {item}
-              </span>
+        <nav aria-label="Explore Kan" className="border-b border-navy/10 bg-white">
+          <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-2 px-4 py-4 sm:flex sm:flex-wrap sm:justify-between sm:px-6">
+            {SHORTCUTS.map(({ label, href, Icon }) => (
+              <Link key={href} href={href} className="flex min-h-12 items-center gap-2 text-sm font-bold text-navy hover:underline last:col-span-2">
+                <Icon className="h-5 w-5 text-teal-dark" aria-hidden="true" />{label}
+              </Link>
             ))}
           </div>
-        </section>
+        </nav>
 
         <section className="section">
           <div className="max-w-2xl">
-            <p className="eyebrow">One platform. Your entire business.</p>
             <h2 className="mt-2 text-3xl font-bold tracking-tight text-navy sm:text-4xl">
-              Connect counter sales, inventory and online orders.
+              From the counter to your online shop
             </h2>
           </div>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

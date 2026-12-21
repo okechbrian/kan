@@ -32,7 +32,7 @@ export default function PinPage() {
     async function load() {
       const shops = await db.shops.toArray();
       if (shops.length === 0) {
-        router.replace("/");
+        router.replace("/setup");
         return;
       }
       setShopName(shops[0].name);
