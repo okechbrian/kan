@@ -1,0 +1,68 @@
+name: Android preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'clients/android/**'
+      - '.github/workflows/android.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: clients/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: clients/android/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check the client and generate native project
+        run: |
+          npm ci --no-audit
+          npm test
+          npm run generate
+          # Never publish an APK signed with the template's shared debug key.
+          sed -i '/signingConfig signingConfigs.debug/d' android/app/build.gradle
+      - name: Compile standalone release with embedded JavaScript
+        working-directory: clients/android/android
+        env:
+          NODE_ENV: production
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
+          cp app/build/outputs/apk/release/app-release-unsigned.apk ../kan-unsigned.apk
+      - name: Verify application and target
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging kan-unsigned.apk > "$RUNNER_TEMP/badging"
+          grep -F "package: name='com.pwata.kan.preview'" "$RUNNER_TEMP/badging"
+          grep -F "targetSdkVersion:'36'" "$RUNNER_TEMP/badging"
+          if grep -q 'application-debuggable' "$RUNNER_TEMP/badging"; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kan-android-unsigned
+          path: clients/android/kan-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Boot disposable Android emulator and check offline restart
+        timeout-minutes: 15
+        run: |
+          sudo chown "$(id -u)" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager "system-images;android-35;google_apis;x86_64" "emulator" > /dev/null
+          avdmanager create avd -n kan_ci -k "system-images;android-35;google_apis;x86_64" --force <<< no
+          "$ANDROID_HOME/emulator/emulator" -avd kan_ci -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          adb wait-for-device
+          until [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; do sleep 3; done
+          adb shell input keyevent 82
+          keytool -genkeypair -keystore "$RUNNER_TEMP/emulator.jks" -storepass android -alias test -keyalg RSA -dname CN=Emulator -validity 2
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$RUNNER_TEMP/emulator.jks" --ks-pass pass:android --out "$RUNNER_TEMP/kan.apk" kan-unsigned.apk
+          python smoke.py "$RUNNER_TEMP/kan.apk"

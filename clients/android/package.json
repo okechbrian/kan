@@ -1,0 +1,17 @@
+{
+  "name": "kan-android",
+  "version": "0.1.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test policy.check.cjs",
+    "generate": "expo prebuild --platform android --no-install"
+  },
+  "dependencies": {
+    "expo": "55.0.32",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-safe-area-context": "5.6.2",
+    "react-native-webview": "13.16.0"
+  }
+}

@@ -9,3 +9,11 @@ coverage
 Thumbs.db
 
 .vercel
+
+/clients/android/android/
+/clients/android/.expo/
+/clients/android/dist/
+*.keystore
+*.jks
+*.apk
+*.aab

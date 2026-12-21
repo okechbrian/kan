@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Kan Test",
+    "slug": "kan-android",
+    "version": "0.1.0",
+    "icon": "./icon.png",
+    "platforms": [
+      "android"
+    ],
+    "backgroundColor": "#070D35",
+    "android": {
+      "package": "com.pwata.kan.preview",
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ]
+    },
+    "updates": {
+      "enabled": false
+    }
+  }
+}

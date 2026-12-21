@@ -353,3 +353,7 @@ Brian selected an in-app Reports inbox. Owners opt the paired branch into the pr
 ### D121 — Step 46 before subscription billing (2026-12-21)
 
 Brian approved PWA installation and upgrades ahead of Step 45. Billing stays blocked on a real provider. Physical phone acceptance stays pending by request. Keep all previous deferrals and the offline till rules.
+
+### D122 — Step 47 Android client (2026-12-21)
+
+Brian approved Android with Expo after Step 46. Keep the web till, tenant checks and sync contract in a restricted Android WebView. Test builds use a separate package and test signature. No store publication or production signing. Physical phone checks, Step 45 and all previous deferrals remain pending.

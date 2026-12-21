@@ -65,9 +65,9 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K44 / 44 | Scheduled reports / H | Verified deployed for in-app daily branch sales and CSV (see HANDOFF.md, 2026-12-21) | Vercel Schedules, owner access, synced branch ledger and Uganda day bounds. Email and SMS deferred. | Schedule delivers correct tenant report; failure retries |
 | K45 / 45 | Subscription lifecycle / H | `src/lib/platform/plans.ts`, pricing, BillingPanel; partial | Real provider, trial/renewal/dunning/cancel/referrals | Quotas enforced server-side; renewal replay bills once |
 | K46 / 46 | PWA install/update / H,K | D121 browser and migration checks passed locally, see HANDOFF.md | Physical phone install, restart, upgrade and recovery pending | Offline restart/update preserves books and outbox |
-| K47 / 47 | Android / H | Packaging scope only; unverified | Signed client, device and store account | Install, sell offline, sync and upgrade |
-| K48 / 48 | iOS / H | Packaging scope only; unverified | Signing, Apple account and device | Install, sell offline, sync and upgrade |
-| K49 / 49 | Windows / H | Packaging scope only; unverified | Installer, signing and updater | Install and upgrade preserve books |
+| K47 / 47 | Android / H | Expo preview in clients/android, physical acceptance pending | Signed client, device and store account | Install, sell offline, sync and upgrade |
+| K48 / 48 | iOS / H | Expo preview in clients/android, physical acceptance pending | Signing, Apple account and device | Install, sell offline, sync and upgrade |
+| K49 / 49 | Windows / H | Expo preview in clients/android, physical acceptance pending | Installer, signing and updater | Install and upgrade preserve books |
 | K50 / 50 | Optional hardware / H | `src/lib/hardware/`; partial | Actual scanner/printer/drawer/register tests | Each device works; sale works without any of them |
 | K51 / 51 | Real AI assistant / H | `src/lib/ai/guard.ts`; blocked | Provider, grounded tenant queries and action authorization | Isolation/injection/cost tests and real grounded response |
 | K52 / 52 | Banking / H | `src/lib/banking/partners.ts`; blocked | Licensed partner, KYC and settlement contracts | Actual partner balances/transfers reconcile |

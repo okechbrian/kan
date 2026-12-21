@@ -559,3 +559,7 @@ The old worker cached incomplete pages, activated during a shift and removed unr
 Open Download → Install instructions or More → Install Kan on a secure origin. Connect the branch online and wait for offline readiness. Use Check for updates, finish sales, back up and close every Kan tab to activate a waiting release. Reopen /pos. Retry interrupted updates online without clearing storage.
 
 Local verification: lint, production build, standalone typecheck, 403 tests passed (33 skipped). The v1 IndexedDB migration kept the sale, stock and pending payload. Run python scripts/check-pwa.py --port 3100 against a production build on localhost. Chrome at 360px passed manifest/installability, offline launch and a UGX 5,000 sale, failed-update recovery, activation after closing tabs, offline owner unlock, unchanged books/outbox and unrelated cache retention. No physical installation or phone upgrade claimed.
+
+## Step 47 / K47 Android client (D122)
+
+Gap: no Android project or installable artifact. Work in clients/android and the Android build workflow. Dependencies: Expo, React Native WebView, Android SDK, a test signing key, and a device. Pair an isolated branch online, check offline readiness, unlock offline and sell, then reconnect and reconcile the synced sale and stock. Upgrade without uninstalling, verify the queue survives and replay is idempotent. No live merchant fixtures or Play release.
