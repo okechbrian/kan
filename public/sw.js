@@ -6,7 +6,15 @@ const CORE = new Set([
   "/offline", "/pos", "/pin", "/setup", "/home", "/shift/open", "/sell",
   "/shift/close", "/more", "/more/install", "/customers", "/stock",
 ]);
-const LOCAL = new Set(["/app/products", "/app/orders", "/app/expenses", "/app/reports"]);
+// Pre-rendered screens only. Their client-side role checks still run on every open.
+// Never cache account endpoints, authenticated API responses or arbitrary dashboard URLs.
+const LOCAL = new Set([
+  "/settings", "/settings/users", "/app/products", "/app/products/pricing",
+  "/app/products/bulk-csv", "/app/products/copy-branch", "/app/orders",
+  "/app/expenses", "/app/reports", "/app/staff", "/app/billing", "/app/shops",
+  "/app/warehouse", "/app/verticals", "/app/reserved-orders", "/app/table-orders",
+  "/app/purchases", "/app/purchases/orders",
+]);
 
 async function prepare() {
   const cache = await caches.open(CACHE);
