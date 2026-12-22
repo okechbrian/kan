@@ -1,4 +1,5 @@
 "use client";
+import { ThermalPrint } from "./ThermalPrint";
 import {useEffect,useRef,useState} from "react";
 import {documentHtml,documentText,type CustomerDocument} from "../lib/commerce/customer-document";
 
@@ -69,6 +70,7 @@ export function DocumentActions({document:doc}:{document:CustomerDocument}) {
       <button type="button" className="btn-secondary min-h-11" onClick={download}>Download {doc.kind}</button>
       <button type="button" className="btn-secondary min-h-11" onClick={()=>void share()}>Share {doc.kind}</button>
     </div>
+    {doc.kind === "receipt" && <ThermalPrint receipt={doc} />}
     {status && <p role="status" className="text-sm">{status}</p>}
     {showText && <textarea aria-label="Document text to copy" readOnly rows={9} className="input w-full" value={documentText(doc)}/>}
   </div>;

@@ -369,3 +369,7 @@ Brian approved .NET 10, WebView2 and a test-signed MSIX installer. Keep one stab
 ### D125 — Step 50.01 optional barcode and QR scanner (2026-12-22)
 
 Brian approved proceeding after the Windows preview. Use the planned USB or Bluetooth keyboard-wedge reader with an Enter suffix. Preserve manual sale and offline checkout. No printer, drawer or register work. Actual reader acceptance requires hardware. Prior deferrals stay open.
+
+### D126 — Step 50.02 optional thermal receipt printing (2026-12-22)
+
+Brian authorized the thermal printer step and deferred physical scanner testing. Use the existing 80 mm ESC/POS profile through a user-selected USB printer with system print fallback. Only print on request after checkout or from receipt history. Never retry automatically, post another transaction or trigger a drawer. Retain all previous deferrals.

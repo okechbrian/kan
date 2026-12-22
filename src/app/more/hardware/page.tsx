@@ -1,3 +1,4 @@
+import { ThermalPrint } from "../../../components/ThermalPrint";
 import { ScannerCheck } from "./ScannerCheck";
 import Link from "next/link";
 import { StatusBadge } from "../../../components/site/StatusBadge";
@@ -7,15 +8,17 @@ export const metadata = { title: "Hardware" };
 const DEVICES = [
   {
     name: "Barcode / QR scanner",
+    control: <ScannerCheck />,
     state: "now" as const,
     detail:
       "Connect a USB or Bluetooth scanner in keyboard mode. Set it to send Enter after each code. On Sell, tap Find item or scan barcode. Scan a product barcode or a QR code containing its SKU. You can always tap an item instead.",
   },
   {
     name: "Thermal receipt printer",
-    state: "soon" as const,
+    control: <ThermalPrint />,
+    state: "now" as const,
     detail:
-      "ESC/POS output is generated in a standard format. Direct printing opens when device permissions and a printer profile are available.",
+      "Connect a compatible USB printer and print a test slip. Check all 42 digits fit on one line. From a receipt, choose Print via USB or use Print receipt for an installed printer. Selling works without a printer.",
   },
   {
     name: "Cash drawer",
@@ -52,7 +55,7 @@ export default function HardwarePage() {
               <StatusBadge state={device.state} />
             </div>
             <p className="mt-2 text-sm leading-relaxed text-ink/60">{device.detail}</p>
-            {device.state === "now" && <ScannerCheck />}
+            {device.control}
           </section>
         ))}
       </div>

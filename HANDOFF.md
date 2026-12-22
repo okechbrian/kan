@@ -595,3 +595,11 @@ For reader acceptance, open More → Hardware online once. Set the reader to key
 Open Sell offline, focus Find item or scan barcode and scan an unknown code followed immediately by two sugar barcodes and a soap SKU. Add another soap manually. Verify two sugar at UGX 5,000 and two soap at UGX 2,000. Record UGX 14,000 cash once. Check stock 20 → 18 and 30 → 28, reload and verify the pending sale. Disconnect the scanner and confirm manual sales still work. Record reader model, connection, OS and results before physical sign-off. Only the built-in keyboard was detected on the development PC. Keyboard automation is not physical acceptance.
 
 Brian deferred physical scanner testing. The nine focused client tests passed locally, including ambiguous codes in either order, leading zeros and one item matching both fields. Browser evidence belongs to the superstore runs at 360 and 1440 pixels.
+
+## Step 50.02 / K50.02 thermal receipt printing (D126)
+
+Scanner software passed CI 51080350972 at 7c026e1. The existing receipt preview has system printing but no direct printer transport. Connect DocumentActions and More → Hardware to src/lib/hardware. Test a synthetic offline UGX 14,000 receipt at 360 and 1440 pixels, failed transfers, cancellation, manual retry and unchanged books. Direct printing needs a WebUSB-accessible ESC/POS printer. Actual scanner and paper checks remain pending.
+
+Open More → Hardware → Print test slip and select only a compatible 80 mm ESC/POS printer. WebUSB requires a secure context and a browser with access to a printer-class bulk output interface. Use Print receipt for installed system drivers, logos or unsupported characters. USB text wraps at 42 columns and replaces unsupported characters. It never automatically retries. A transfer confirms only delivery of bytes. Check paper and power before requesting another copy from Sales. Never record the sale again.
+
+The focused client tests passed locally. The superstore browser checks use a test USB endpoint, no physical device. For sign-off record printer model, browser and connection. Confirm the 42-digit test row, paper feed and cutter, then check an offline synthetic receipt and reprint against the original UGX ledger. Verify unplugged checkout remains usable. Only virtual print drivers were installed on this PC. No physical scanner, drawer or printer sign-off.

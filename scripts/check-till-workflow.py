@@ -35,6 +35,22 @@ with sync_playwright() as p:
     context = browser.new_context(viewport={"width": args.width, "height": 900 if args.width == 1440 else 800})
     # Exercise local setup without creating a real cloud tenant.
     context.route("**/api/pair/create", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"Cloud not configured"}'))
+    if args.superstores:
+        context.add_init_script("""
+          window.jobs = [];
+          Object.defineProperty(navigator, 'usb', {value: {requestDevice: async () => {
+            if (window.cancelPrinter) throw new DOMException('Cancelled','NotFoundError');
+            return {
+              configuration:{interfaces:[{interfaceNumber:0,alternate:{interfaceClass:7,
+                endpoints:[{type:'bulk',direction:'out',endpointNumber:1}]}}]},
+              open:async()=>{}, claimInterface:async()=>{}, releaseInterface:async()=>{}, close:async()=>{},
+              transferOut:async (_,data)=>{
+                window.jobs.push(new TextDecoder().decode(data));
+                return {status:'ok',bytesWritten:window.shortWrite ? 1 : data.length};
+              }
+            };
+          }}});
+        """)
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -90,6 +106,9 @@ with sync_playwright() as p:
         probe.press("Enter")
         expect(page.get_by_role("status").filter(has_text=secondary_sku)).to_be_visible()
         expect(probe).to_have_value("")
+        page.get_by_role("button", name="Print test slip", exact=True).click()
+        expect(page.get_by_text(re.compile("Sent to the printer"))).to_be_visible()
+        assert "TEST ONLY - NO SALE" in page.evaluate("window.jobs[0]")
         assert not books()["sales"]
         context.set_offline(False)
         go("/app/verticals")
@@ -175,6 +194,25 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Record cash sale", exact=True).click()
     page.get_by_role("button", name="Receipt", exact=True).click()
     expect(page.get_by_role("button", name="Close receipt", exact=True)).to_be_visible()
+    if args.superstores:
+        saved = books()
+        direct = page.get_by_role("button", name="Print via USB", exact=True)
+        page.evaluate("window.cancelPrinter = true")
+        direct.click()
+        expect(page.get_by_text("Printer selection cancelled.", exact=True)).to_be_visible()
+        assert page.evaluate("window.jobs.length") == 0
+        page.evaluate("window.cancelPrinter = false; window.shortWrite = true")
+        direct.click()
+        expect(page.get_by_text(re.compile("Print may be incomplete"))).to_be_visible()
+        assert page.evaluate("window.jobs.length") == 1
+        page.evaluate("window.shortWrite = false")
+        direct.click()
+        expect(page.get_by_text(re.compile("Sent to the printer"))).to_be_visible()
+        jobs = page.evaluate("window.jobs")
+        assert len(jobs) == 2 and jobs[0] == jobs[1]
+        for value in ["Audit Sugar", "Audit Soap", "Total: UGX 14,000", "Cash: UGX 14,000"]:
+            assert value in jobs[1]
+        assert books() == saved
     page.get_by_role("button", name="Close receipt", exact=True).click()
     state = books()
     assert len(state["sales"]) == 1 and state["sales"][0]["total"] == sale_total
