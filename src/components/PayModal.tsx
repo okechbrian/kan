@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { ugx } from "../lib/money";
+import { RegisterPad } from "./RegisterPad";
 import { CustomerPicker } from "./CustomerPicker";
 import type { Customer } from "../lib/db";
 
@@ -50,6 +51,7 @@ export function PayModal({
   batchPicks,
 }: PayModalProps) {
   const [tab, setTab] = useState<Tab>("cash");
+  const [preset, setPreset] = useState(true);
   const [cashTendered, setCashTendered] = useState(total);
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [showPicker, setShowPicker] = useState(false);
@@ -124,13 +126,13 @@ export function PayModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-kan-navy/60 backdrop-blur-[1px] lg:items-center lg:p-6">
-      <div className="max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-t-2xl bg-kan-white p-4 pb-8 shadow-2xl lg:max-w-lg lg:rounded-2xl lg:p-6">
+      <div data-register-cash={tab === "cash"} className="max-h-[90vh] w-full max-w-[420px] overflow-y-auto rounded-t-2xl bg-kan-white p-4 pb-8 shadow-2xl lg:max-w-lg lg:rounded-2xl lg:p-6">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold text-kan-navy">Payment</h2>
           <button
             type="button"
             onClick={onCancel}
-            className="min-h-[36px] rounded-lg px-2 text-sm font-semibold text-kan-navy/65 hover:text-kan-navy"
+            className="min-h-[44px] rounded-lg px-2 text-sm font-semibold text-kan-navy/65 hover:text-kan-navy"
           >
             Cancel
           </button>
@@ -160,7 +162,7 @@ export function PayModal({
               type="button"
               key={t.key}
               onClick={() => setTab(t.key)}
-              className={`min-h-[38px] flex-1 rounded-lg py-2 text-xs font-bold transition-colors ${
+              className={`min-h-[44px] flex-1 rounded-lg py-2 text-xs font-bold transition-colors ${
                 tab === t.key
                   ? "bg-kan-navy text-kan-white shadow-sm"
                   : "text-kan-navy/70"
@@ -206,17 +208,22 @@ export function PayModal({
         )}
 
         {tab === "cash" && (
-          <>
-            <label className="mb-1 block text-sm font-semibold text-kan-navy">
+          <div className="register-payment">
+            <div>
+            <label htmlFor="cash-tendered" className="mb-1 block text-sm font-semibold text-kan-navy">
               Amount tendered
             </label>
             <input
               type="text"
               inputMode="numeric"
+              id="cash-tendered"
               value={cashTendered}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^0-9]/g, "");
-                setCashTendered(parseInt(raw, 10) || 0);
+                if (Number.isSafeInteger(Number(raw))) {
+                  setPreset(false);
+                  setCashTendered(Number(raw));
+                }
               }}
               className="ugx-amount w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-3 text-center text-lg font-bold text-kan-navy outline-none focus:border-kan-navy"
             />
@@ -229,8 +236,8 @@ export function PayModal({
                   <button
                     type="button"
                     key={chip}
-                    onClick={() => setCashTendered(chip === 0 ? total : chip)}
-                    className={`ugx-amount min-h-[36px] rounded-full border px-3 py-1.5 text-xs font-bold ${
+                    onClick={() => { setPreset(true); setCashTendered(chip === 0 ? total : chip); }}
+                    className={`ugx-amount min-h-[44px] rounded-full border px-3 py-1.5 text-xs font-bold ${
                       active
                         ? "border-kan-navy bg-kan-navy text-kan-white"
                         : "border-kan-navy/20 bg-white text-kan-navy"
@@ -241,14 +248,21 @@ export function PayModal({
                 );
               })}
             </div>
-            {cashOk && (
+            {cashOk ? (
               <div className="mb-4 rounded-xl bg-kan-teal/20 p-3 text-center">
                 <p className="text-xs font-semibold text-kan-navy/70">Change</p>
                 <p className="ugx-amount text-xl font-bold text-kan-navy">
                   {cashChange === 0 ? "No change" : ugx(cashChange)}
                 </p>
               </div>
+            ) : (
+              <p className="mb-4 rounded-xl bg-kan-guava/20 p-3 text-center font-bold text-kan-navy">
+                Still due {ugx(total - cashTendered)}
+              </p>
             )}
+            </div>
+            <RegisterPad value={cashTendered} replace={preset} disabled={confirming}
+              onChange={amount => { setPreset(false); setCashTendered(amount); }} />
             <button
               type="button"
               onClick={confirmCash}
@@ -257,7 +271,7 @@ export function PayModal({
             >
               {confirming ? "Recording..." : "Record cash sale"}
             </button>
-          </>
+          </div>
         )}
 
         {(tab === "mtn_momo" || tab === "airtel_money") && (

@@ -30,9 +30,10 @@ const DEVICES = [
   },
   {
     name: "POS touchscreen",
-    state: "soon" as const,
+    control: <Link href="/pos" className="btn-secondary mt-3 min-h-12 w-full">Open register</Link>,
+    state: "now" as const,
     detail:
-      "The phone till is the primary device. A Windows desktop client is planned for higher-volume shops.",
+      "On a touchscreen, maximize the till in landscape. Wide screens show the basket beside products and a keypad for opening cash, payment and closing. Check offline readiness in Install Kan before disconnecting.",
   },
 ];
 

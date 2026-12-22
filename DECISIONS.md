@@ -377,3 +377,7 @@ Brian authorized the thermal printer step and deferred physical scanner testing.
 ### D127 — Step 50.03 cash drawer
 
 Brian approved explicit cashier opening after a completed sale with a positive cash portion, including split payments. Without a sale, require the signed-in owner to confirm their PIN. Printing, reprinting, credit-only and MoMo-only sales never trigger a drawer pulse. Reuse the optional USB ESC/POS printer connection. Keep checkout independent and all earlier deferrals including physical scanner and printer tests.
+
+### D128 — Step 50.04 touchscreen register
+
+Brian approved the next hardware substep. Reuse the shared desktop till and Windows client. Offer on-screen entry for cash on wide touch displays without requiring hardware. Keep all earlier deferrals including physical peripheral acceptance.

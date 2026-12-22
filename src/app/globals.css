@@ -63,3 +63,35 @@
     padding-left: 0;
   }
 }
+
+.register-pad {
+  display: none;
+}
+
+@media screen and (min-width: 1024px) and (any-pointer: coarse) {
+  .register-pad {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+
+  [data-register-cash="true"] {
+    max-width: 52rem;
+  }
+
+  .register-payment {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .register-payment .register-pad {
+    margin-top: 0;
+  }
+
+  .register-payment > button {
+    grid-column: 1 / -1;
+  }
+}

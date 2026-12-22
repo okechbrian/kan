@@ -1,5 +1,7 @@
 "use client";
 
+import { RegisterPad } from "../../../components/RegisterPad";
+
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,6 +67,7 @@ export default function ShiftOpenPage() {
             placeholder="0"
             className="ugx-amount w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-3 text-center text-lg font-bold text-kan-navy outline-none focus:border-kan-navy"
           />
+          <RegisterPad value={parsed} onChange={amount => setFloat(String(amount))} disabled={saving} />
           {parsed > 0 && (
             <p className="ugx-amount mt-1.5 text-center text-sm font-semibold text-kan-navy/70">
               {ugx(parsed)}

@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 
 parser = argparse.ArgumentParser(description="Check offline cash sale, expense, close, and owner dashboard isolation")
 parser.add_argument("--base", default="http://localhost:3100")
-parser.add_argument("--width", type=int, choices=[360, 1440], default=360)
+parser.add_argument("--width", type=int, choices=[360, 1366, 1440], default=360)
 vertical = parser.add_mutually_exclusive_group()
 vertical.add_argument("--groceries", action="store_true", help="Include the grocery fast mover and deni workflow")
 vertical.add_argument("--kiosks", action="store_true", help="Verify the kiosk cash and change workflow")
@@ -15,6 +15,7 @@ vertical.add_argument("--food-shops", action="store_true", help="Verify the food
 vertical.add_argument("--bars", action="store_true", help="Verify bar stock and cash versus manually confirmed MoMo takings")
 vertical.add_argument("--superstores", action="store_true", help="Verify scanner keyboard input and manual fallback offline")
 args = parser.parse_args()
+register = args.width == 1366
 product_name = "Water 500ml" if args.kiosks else "Rice 1kg" if args.food_shops else "Beer 500ml" if args.bars else "Audit Sugar"
 unit_price = 1500 if args.kiosks else 3000 if args.bars else 5000
 opening_stock = 6 if args.kiosks else 20
@@ -32,7 +33,7 @@ with sync_playwright() as p:
     else:
         options["channel"] = "chrome"
     browser = p.chromium.launch(**options)
-    context = browser.new_context(viewport={"width": args.width, "height": 900 if args.width == 1440 else 800})
+    context = browser.new_context(has_touch=register, viewport={"width": args.width, "height": 768 if register else 900 if args.width == 1440 else 800})
     # Exercise local setup without creating a real cloud tenant.
     context.route("**/api/pair/create", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"Cloud not configured"}'))
     if args.superstores or args.food_shops:
@@ -56,6 +57,21 @@ with sync_playwright() as p:
     page = context.new_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def tap_amount(keys):
+        pad = page.get_by_role("group", name="Cash keypad")
+        for key in keys:
+            button = pad.get_by_role("button", name=key, exact=True)
+            expect(button).to_be_visible()
+            box = button.bounding_box()
+            assert box["width"] >= 44 and box["height"] >= 44
+            button.tap()
+
+    def press(button):
+        if register:
+            button.tap()
+        else:
+            button.click()
 
     def go(route):
         page.goto(args.base + route, wait_until="networkidle")
@@ -81,10 +97,14 @@ with sync_playwright() as p:
     expect(page.get_by_text("Shop created", exact=True)).to_be_visible()
     page.get_by_role("button", name="Continue to till").click()
     for digit in "5678":
-        page.get_by_role("button", name=digit, exact=True).click()
+        press(page.get_by_role("button", name=digit, exact=True))
     page.wait_for_url("**/shift/open")
-    page.get_by_placeholder("0", exact=True).fill("50000")
-    page.get_by_role("button", name="Open till", exact=True).click()
+    if register:
+        tap_amount("50000")
+        expect(page.get_by_placeholder("0", exact=True)).to_have_value("50000")
+    else:
+        page.get_by_placeholder("0", exact=True).fill("50000")
+    press(page.get_by_role("button", name="Open till", exact=True))
     page.wait_for_url("**/sell")
 
     if args.kiosks or args.food_shops or args.bars:
@@ -133,6 +153,10 @@ with sync_playwright() as p:
         expect(till).to_have_attribute("href", "/sell")
         assert page.evaluate("localStorage.getItem('kan_vertical')") == "superstores"
 
+    if register:
+        go("/more/hardware")
+        page.get_by_role("link", name="Open register", exact=True).tap()
+        page.wait_for_url("**/sell")
     go("/app/products")
     page.get_by_label("Product name", exact=True).fill(product_name)
     page.get_by_label("Buy (UGX)", exact=True).fill("900" if args.kiosks else "2000" if args.bars else "4000")
@@ -169,7 +193,7 @@ with sync_playwright() as p:
     for route in ["/sell", "/app/expenses", "/shift/close", "/app/orders", "/app/reports", "/app/products", "/customers", "/pin"]:
         go(route)
     for digit in "5678":
-        page.get_by_role("button", name=digit, exact=True).click()
+        press(page.get_by_role("button", name=digit, exact=True))
     page.wait_for_url("**/sell")
     context.set_offline(True)
     if vertical_selected:
@@ -177,7 +201,7 @@ with sync_playwright() as p:
         expect(fast_movers.get_by_role("button", name=re.compile(re.escape(product_name)))).to_be_visible()
     product = page.get_by_role("button", name=re.compile(re.escape(product_name))).first
     cart = page.get_by_role("complementary", name="Current sale")
-    if args.width == 1440:
+    if args.width >= 1024:
         expect(cart).to_be_visible()
         assert cart.bounding_box()["x"] > product.bounding_box()["x"] + product.bounding_box()["width"]
     else:
@@ -198,17 +222,25 @@ with sync_playwright() as p:
             scanner.press("Enter")  # Extra suffix must not duplicate a line.
         page.get_by_role("button", name=re.compile(secondary_name)).first.click()
     else:
-        product.click()
-        page.get_by_role("button", name=f"Increase {product_name}", exact=True).click()
+        press(product)
+        press(page.get_by_role("button", name=f"Increase {product_name}", exact=True))
     expect(cart).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name=f"Charge UGX {sale_total:,}", exact=True).click()
+    press(page.get_by_role("button", name=f"Charge UGX {sale_total:,}", exact=True))
+    if register:
+        tap_amount(["1", "9", "Delete", "5"])
+        expect(page.get_by_role("button", name="Record cash sale")).to_be_disabled()
+        tap_amount("000")
+        expect(page.get_by_label("Amount tendered", exact=True)).to_have_value("15000")
+        expect(page.get_by_text("UGX 5,000", exact=True).last).to_be_visible()
+        expect(page.get_by_role("button", name="Record cash sale")).to_be_in_viewport(ratio=1)
+        assert not books()["sales"]
     if args.kiosks:
         page.get_by_role("textbox").last.fill("5000")
         expect(page.get_by_text("Change", exact=True)).to_be_visible()
         expect(page.get_by_text("UGX 2,000", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Record cash sale", exact=True).click()
-    page.get_by_role("button", name="Receipt", exact=True).click()
+    press(page.get_by_role("button", name="Record cash sale", exact=True))
+    press(page.get_by_role("button", name="Receipt", exact=True))
     expect(page.get_by_role("button", name="Close receipt", exact=True)).to_be_visible()
     if args.superstores:
         saved = books()
@@ -229,7 +261,7 @@ with sync_playwright() as p:
         for value in ["Audit Sugar", "Audit Soap", "Total: UGX 14,000", "Cash: UGX 14,000"]:
             assert value in jobs[1]
         assert books() == saved
-    page.get_by_role("button", name="Close receipt", exact=True).click()
+    press(page.get_by_role("button", name="Close receipt", exact=True))
     drawer = page.get_by_role("button", name="Open cash drawer", exact=True)
     if args.superstores:
         assert page.evaluate("window.jobs.length") == 2
@@ -241,6 +273,12 @@ with sync_playwright() as p:
         assert books() == saved
     state = books()
     assert len(state["sales"]) == 1 and state["sales"][0]["total"] == sale_total
+    if register:
+        tender = state["tenders"][0]
+        assert (tender["amount"], tender["amount_tendered"], tender["change"]) == (10000, 15000, 5000)
+        go("/pos")
+        page.wait_for_url("**/sell")
+        assert books()["sales"] == state["sales"]
     primary = next(row for row in state["products"] if row["name"] == product_name)
     assert primary["stock_qty"] == opening_stock - 2
     if args.superstores:
@@ -367,8 +405,11 @@ with sync_playwright() as p:
     go("/shift/close")
     expected_row = page.get_by_text("Expected cash", exact=True).locator("..")
     expect(expected_row.get_by_text(f"UGX {expected_cash:,}", exact=True)).to_be_visible()
-    page.locator("input").fill(str(expected_cash))
-    page.get_by_role("button", name="Close till", exact=True).click()
+    if register:
+        tap_amount(str(expected_cash))
+    else:
+        page.locator("input").fill(str(expected_cash))
+    press(page.get_by_role("button", name="Close till", exact=True))
     expect(page.get_by_text("Till closed", exact=True)).to_be_visible()
     state = books()
     assert state["shifts"][0]["status"] == "closed"

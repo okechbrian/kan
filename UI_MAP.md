@@ -391,7 +391,7 @@ Attendant never sees `/home`.
 ## 23. Install and hardware — `/more/install`, `/more/hardware` (R8)
 
 - `/more/install`: PWA `Available now` with Add-to-Home-screen steps; Android/iOS/Windows `Coming soon`; warning that clearing browser data deletes local books until backup/sync.
-- `/more/hardware`: barcode/QR scanner `Available now` as an optional keyboard wedge. Test scanner shows the last submitted code locally without touching the basket. In Sell, Enter submits one code and clears the field. Ambiguous codes require manual selection. Thermal printer offers a USB test slip. Sales receipts support Print via USB and system printing. Open cash drawer appears on Sell after a cash or part-cash sale. More → Hardware allows no-sale opening with an owner session and fresh PIN. Touchscreen remains `Coming soon`. No hardware is required to sell.
+- `/more/hardware`: barcode/QR scanner `Available now` as an optional keyboard wedge. Test scanner shows the last submitted code locally without touching the basket. In Sell, Enter submits one code and clears the field. Ambiguous codes require manual selection. Thermal printer offers a USB test slip. Sales receipts support Print via USB and system printing. Open cash drawer appears on Sell after a cash or part-cash sale. More → Hardware allows no-sale opening with an owner session and fresh PIN. Open register uses /pos. Wide touch displays offer a keypad for opening float, cash tendered and closing count. No hardware is required to sell.
 - `/offline`: honest fallback page with an `Open the till` action.
 
 ## 24. Business type — `/app/verticals` (R9 wave 1)

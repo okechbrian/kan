@@ -1,5 +1,7 @@
 "use client";
 
+import { RegisterPad } from "../../../components/RegisterPad";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -173,6 +175,7 @@ export default function CloseTillPage() {
             }}
             className="ugx-amount w-full rounded-xl border border-kan-navy/20 bg-white px-4 py-3 text-center text-lg font-bold text-kan-navy outline-none focus:border-kan-navy"
           />
+          <RegisterPad value={countedCash} onChange={setCountedCash} disabled={saving} />
           <p
             className={`ugx-amount mt-2.5 text-center text-sm font-bold ${
               variance === 0
