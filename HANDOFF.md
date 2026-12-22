@@ -575,3 +575,11 @@ The shared Expo client in clients/android lacks an iOS target. Add an app-bound 
 Preview 38d0a79 passed the three client policy tests, Android build and emulator run 51028059433. Vercel reported success. GitHub could not allocate an ARM Mac in run 51028059620. Use an Intel simulator by default and select macos-15 manually for Apple Silicon. Download the matching Kan-iOS-simulator artifact and follow clients/android/README.md.
 
 Local iOS Expo export passed (589 modules). Web CI 51028059712 passed. The Intel runner selected Xcode 16.4, which failed Swift compilation in expo-modules-core in run 51032193349. Pin Xcode 26.3 for project generation, build and simulator checks.
+
+Step 48 e4b20b6 passed iOS simulator run 51033788336 and web CI 51033788421. Setup appeared after install and reinstall. Signed iPhone acceptance remains pending.
+
+## Step 49 / K49 Windows preview (D124)
+
+Add the missing Windows wrapper and updater under clients/windows and .github/workflows/windows.yml. Verify a signed install on a disposable Windows runner, cold offline launch, a UGX 5,000 sugar sale (10 units down to 9), then a higher MSIX version with identical books and outbox. Use the local production web build with synthetic data and no cloud access for the fixture. Requires .NET 10, WebView2 and Windows SDK. Production certificate and hosted update feed pending.
+
+The .NET 10 Release build and navigation checks passed on Windows. See clients/windows/README.md for startup, recovery and distribution limits. The Windows preview workflow verifies signatures and runs scripts/check-pwa.py --windows on an isolated fixture. Inspect the exact run for install, sale and upgrade evidence before accepting the preview.

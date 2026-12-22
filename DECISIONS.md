@@ -361,3 +361,7 @@ Brian approved Android with Expo after Step 46. Keep the web till, tenant checks
 ### D123 — Step 48 iOS simulator preview (2026-12-22)
 
 Brian approved the Expo iOS simulator preview only. Share the restricted till and sync contract. No developer credentials, distribution signing, physical iPhone test or store publication. Keep Android field acceptance and all earlier deferrals pending.
+
+### D124 — Step 49 Windows preview (2026-12-22)
+
+Brian approved .NET 10, WebView2 and a test-signed MSIX installer. Keep one stable per-user profile across updates. Test with disposable signing credentials and isolated shop data. Public signing and distribution, physical device checks and previous deferrals remain pending.

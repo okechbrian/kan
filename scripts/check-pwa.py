@@ -12,6 +12,7 @@ from playwright.sync_api import expect, sync_playwright
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=3100)
+parser.add_argument("--windows", action="store_true")
 args = parser.parse_args()
 release = "initial"
 offline = False
@@ -37,6 +38,9 @@ class Fixture(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if args.windows and offline:
+            self.close_connection = True
+            return
         if offline or path.startswith("/api/") or (release == "broken" and path == "/sell"):
             return self.respond(503, b"unavailable", "text/plain")
         if path == "/kan-release.js" and release != "initial":
@@ -79,6 +83,15 @@ def visit(path):
     page.goto(base + path, wait_until="networkidle")
 
 
+def unlock_windows(page):
+    page.wait_for_url(re.compile(r"/(sell|pin)$"), timeout=60000)
+    if page.url.endswith("/pin"):
+        for digit in "5678":
+            click(digit)
+    page.wait_for_url("**/sell", timeout=60000)
+    expect(page.get_by_role("button", name=re.compile("PWA sugar")).first).to_be_visible()
+
+
 def restart():
     global page, offline
     page.close()
@@ -90,25 +103,32 @@ def restart():
     expect(page.get_by_role("button", name=re.compile("PWA sugar")).first).to_be_visible()
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, TemporaryDirectory() as profile, sync_playwright() as p:
+with ThreadingHTTPServer(("127.0.0.1", 3119 if args.windows else 0), Fixture) as server, TemporaryDirectory() as profile, sync_playwright() as p:
     Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}"
-    options = {"executable_path": os.environ["CHROME_PATH"]} if os.getenv("CHROME_PATH") else {"channel": "chrome"}
-    context = p.chromium.launch_persistent_context(profile, headless=True, **options, viewport={"width": 360, "height": 800})
+    if args.windows:
+        from windows_fixture import launch, close
+        browser, context, page = launch(p, "1.0.0.0")
+        expect(page.get_by_text("Join existing shop", exact=True).first).to_be_visible(timeout=60000)
+    else:
+        options = {"executable_path": os.environ["CHROME_PATH"]} if os.getenv("CHROME_PATH") else {"channel": "chrome"}
+        context = p.chromium.launch_persistent_context(profile, headless=True, **options, viewport={"width": 360, "height": 800})
     context.set_default_timeout(60000)
     expect.set_options(timeout=60000)
-    page = context.pages[0]
+    if not args.windows:
+        page = context.pages[0]
     page.on("pageerror", lambda error: print("Browser error:",error,flush=True))
     visit("/more/install")
     expect(page.get_by_role("status").filter(has_text="Till pages ready offline")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate("() => caches.open('unrelated-cache').then(() => true)")
-    devtools = context.new_cdp_session(page)
-    manifest = devtools.send("Page.getAppManifest")
-    assert not manifest["errors"], manifest["errors"]
-    install = devtools.send("Page.getInstallabilityErrors")
-    assert not install["installabilityErrors"], install
-    print("Manifest and browser installability checks passed", flush=True)
+    if not args.windows:
+        devtools = context.new_cdp_session(page)
+        manifest = devtools.send("Page.getAppManifest")
+        assert not manifest["errors"], manifest["errors"]
+        install = devtools.send("Page.getInstallabilityErrors")
+        assert not install["installabilityErrors"], install
+        print("Manifest and browser installability checks passed", flush=True)
     visit("/setup")
     print("Setup loaded",flush=True)
     click("Create new shop")
@@ -129,7 +149,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, TemporaryDirector
         page.get_by_label(name, exact=True).fill(value)
     click("Save product")
     expect(page.get_by_text("Product added.", exact=True)).to_be_visible()
-    restart()
+    if args.windows:
+        close(browser)
+        offline = True
+        browser, context, page = launch(p, "1.0.0.0", install=False)
+        unlock_windows(page)
+    else:
+        restart()
     page.get_by_role("button", name=re.compile("PWA sugar")).first.click()
     click("Charge UGX 5,000")
     click("Record cash sale")
@@ -139,6 +165,16 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server, TemporaryDirector
     assert before["products"][0]["stock_qty"] == 9
     assert any(row["table"] == "sales" and row["synced_at"] is None for row in before["outbox"])
     print("Cold offline start and queued cash sale passed", flush=True)
+
+    if args.windows:
+        close(browser)
+        browser, context, page = launch(p, "1.1.0.0")
+        unlock_windows(page)
+        assert books() == before, "MSIX upgrade changed the ledger or pending outbox"
+        print("MSIX upgrade retained offline stock, sale, tenders and outbox", flush=True)
+        close(browser)
+        server.shutdown()
+        raise SystemExit(0)
 
     offline = False
     context.set_offline(False)

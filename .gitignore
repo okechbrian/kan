@@ -19,3 +19,9 @@ Thumbs.db
 *.aab
 
 /clients/android/ios/
+
+/clients/windows/bin/
+/clients/windows/obj/
+/clients/windows/out/
+*.pfx
+*.msix

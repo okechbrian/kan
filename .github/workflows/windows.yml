@@ -1,0 +1,69 @@
+name: Windows preview
+on:
+  push:
+    branches: [main]
+    paths: ['clients/windows/**', 'scripts/windows_fixture.py', 'scripts/check-pwa.py', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Package and verify with a disposable test certificate
+        shell: powershell
+        working-directory: clients/windows
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Kan Test' -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(14)
+          New-Item -ItemType Directory out | Out-Null
+          Export-Certificate -Cert $cert -FilePath out\KanTest.cer | Out-Null
+          Import-Certificate -FilePath out\KanTest.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          .\package.ps1 -Thumbprint $cert.Thumbprint -Version 1.0.0.0
+          $test = Start-Process -FilePath .\out\KanPreview-1.0.0.0\Kan.exe -ArgumentList '--check-policy' -PassThru -Wait
+          if ($test.ExitCode) { throw 'Navigation policy failed' }
+          foreach ($v in '1.0.0.0','1.1.0.0') {
+            .\package.ps1 -Thumbprint $cert.Thumbprint -Version $v -Fixture -Feed https://example.invalid/test/
+          }
+          $feed = [xml](Get-Content -Raw out\KanFixture.appinstaller)
+          if ($feed.AppInstaller.MainPackage.Version -ne '1.1.0.0' -or $feed.AppInstaller.UpdateSettings.OnLaunch.UpdateBlocksActivation -ne 'false') { throw 'Invalid upgrade feed' }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build isolated till
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit 1 }
+          npm run build
+          if ($LASTEXITCODE) { exit 1 }
+          python -m pip install -r scripts/requirements-browser.txt
+      - name: Install, sell offline and upgrade
+        run: |
+          $server = Start-Process -FilePath node -ArgumentList 'node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3100' -PassThru -WindowStyle Hidden
+          try {
+            for ($i=0; $i -lt 60; $i++) {
+              try { Invoke-WebRequest http://127.0.0.1:3100/pos -UseBasicParsing | Out-Null; break } catch { Start-Sleep 1 }
+            }
+            python scripts/check-pwa.py --windows
+            if ($LASTEXITCODE) { exit 1 }
+          } finally { Stop-Process -Id $server.Id -ErrorAction SilentlyContinue }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kan-Windows-preview-x64
+          path: |
+            clients/windows/out/KanPreview-1.0.0.0.msix
+            clients/windows/out/KanTest.cer
+            clients/windows/README.md
+          retention-days: 7
