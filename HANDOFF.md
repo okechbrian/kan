@@ -573,3 +573,5 @@ Android follow-up at 812ff92 passed Actions 50813151185 (emulator setup, offline
 The shared Expo client in clients/android lacks an iOS target. Add an app-bound WKWebView and a macOS simulator workflow in .github/workflows/ios.yml. Use a fresh iPhone simulator with no account or books. Open /pos and verify the setup UI, then reinstall and relaunch. Requires Xcode, CocoaPods and the public Kan setup route. No merchant transactions or credentials. Signed-device offline sale, sync, upgrade and store acceptance remain pending.
 
 Preview 38d0a79 passed the three client policy tests, Android build and emulator run 51028059433. Vercel reported success. GitHub could not allocate an ARM Mac in run 51028059620. Use an Intel simulator by default and select macos-15 manually for Apple Silicon. Download the matching Kan-iOS-simulator artifact and follow clients/android/README.md.
+
+Local iOS Expo export passed (589 modules). Web CI 51028059712 passed. The Intel runner selected Xcode 16.4, which failed Swift compilation in expo-modules-core in run 51032193349. Pin Xcode 26.3 for project generation, build and simulator checks.
