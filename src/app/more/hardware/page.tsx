@@ -1,3 +1,4 @@
+import { CashDrawer } from "../../../components/CashDrawer";
 import { ThermalPrint } from "../../../components/ThermalPrint";
 import { ScannerCheck } from "./ScannerCheck";
 import Link from "next/link";
@@ -22,9 +23,10 @@ const DEVICES = [
   },
   {
     name: "Cash drawer",
-    state: "soon" as const,
+    control: <CashDrawer />,
+    state: "now" as const,
     detail:
-      "A drawer can be attached to a supported printer. Until then, use the till close screen to count cash.",
+      "Connect a compatible pin 2 drawer to the ESC/POS printer. Choose that USB printer when prompted. After a cash sale, open the drawer from Sell before starting another basket. Without a sale, sign in as owner and confirm your PIN here. After five failed attempts, wait 30 seconds.",
   },
   {
     name: "POS touchscreen",

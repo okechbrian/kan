@@ -16,6 +16,8 @@ import { PayModal, type PayTender } from "../../components/PayModal";
 import { BottomNav } from "../../components/BottomNav";
 import { OnlinePill } from "../../components/OnlinePill";
 import { KanLogo } from "../../components/brand/KanLogo";
+import { CashDrawer } from "../../components/CashDrawer";
+import { cashEligible } from "../../lib/hardware/drawer";
 import { ReceiptModal, type ReceiptData } from "../../components/ReceiptModal";
 
 export default function SellPage() {
@@ -49,6 +51,7 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
   const [showPay, setShowPay] = useState(false);
   const [picks, setPicks] = useState<Awaited<ReturnType<typeof previewDispensing>>>([]);
   const [dispensingError, setDispensingError] = useState("");
+  const [drawerSale, setDrawerSale] = useState<{saleId: string; shopId: string; userId: string} | null>(null);
   const [lastReceipt, setLastReceipt] = useState<ReceiptData | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [toast, setToast] = useState("");
@@ -91,7 +94,7 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
       setLoading(false);
     }
     void load();
-    const refresh=()=>void load();const changed=()=>{setCart([]);setShowPay(false);void load();};window.addEventListener("kan-session",changed);window.addEventListener("kan-books",refresh);
+    const refresh=()=>void load();const changed=()=>{setDrawerSale(null);setCart([]);setShowPay(false);void load();};window.addEventListener("kan-session",changed);window.addEventListener("kan-books",refresh);
     return()=>{window.removeEventListener("kan-session",changed);window.removeEventListener("kan-books",refresh);};
   }, [router]);
 
@@ -106,6 +109,7 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
   const lowStockCount = products.filter((p) => isLowStock(p.stock_qty,p.reorder_level??5)).length;
 
   const addToCart = (product: Product) => {
+    setDrawerSale(null);
     setCart((prev) => {
       const existing = prev.find((l) => l.productId === product.id);
       if (existing) {
@@ -207,6 +211,9 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
       setProducts(items);
       setCart([]);
       setShowPay(false);
+      setDrawerSale(cashEligible(totalSnap, tenders)
+        ? { saleId: result.saleId, shopId: session.shopId, userId: session.userId }
+        : null);
       setLastReceipt({
         saleId: result.saleId,
         shopName,
@@ -289,6 +296,7 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] lg:items-start lg:gap-6 lg:px-6 lg:py-5">
       <div className="min-w-0 p-4 lg:p-0 print:hidden">
+        {drawerSale && <CashDrawer key={drawerSale.saleId} sale={drawerSale} />}
         <div className="relative mb-4">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-kan-navy/50" />
           <input

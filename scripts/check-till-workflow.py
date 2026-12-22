@@ -35,9 +35,10 @@ with sync_playwright() as p:
     context = browser.new_context(viewport={"width": args.width, "height": 900 if args.width == 1440 else 800})
     # Exercise local setup without creating a real cloud tenant.
     context.route("**/api/pair/create", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"Cloud not configured"}'))
-    if args.superstores:
+    if args.superstores or args.food_shops:
         context.add_init_script("""
           window.jobs = [];
+          window.pulses = [];
           Object.defineProperty(navigator, 'usb', {value: {requestDevice: async () => {
             if (window.cancelPrinter) throw new DOMException('Cancelled','NotFoundError');
             return {
@@ -45,6 +46,7 @@ with sync_playwright() as p:
                 endpoints:[{type:'bulk',direction:'out',endpointNumber:1}]}}]},
               open:async()=>{}, claimInterface:async()=>{}, releaseInterface:async()=>{}, close:async()=>{},
               transferOut:async (_,data)=>{
+                if (data[0] === 27 && data[1] === 112) window.pulses.push(Array.from(data));
                 window.jobs.push(new TextDecoder().decode(data));
                 return {status:'ok',bytesWritten:window.shortWrite ? 1 : data.length};
               }
@@ -109,6 +111,20 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Print test slip", exact=True).click()
         expect(page.get_by_text(re.compile("Sent to the printer"))).to_be_visible()
         assert "TEST ONLY - NO SALE" in page.evaluate("window.jobs[0]")
+        before_drawer = books()
+        drawer_pin = page.get_by_label("Owner PIN", exact=True)
+        no_sale = page.get_by_role("button", name="Open drawer without sale", exact=True)
+        drawer_pin.fill("4321")
+        no_sale.click()
+        expect(page.get_by_text(re.compile("Drawer opening was not authorized"))).to_be_visible()
+        expect(drawer_pin).to_have_value("")
+        assert page.evaluate("window.jobs.length") == 1
+        drawer_pin.fill("5678")
+        no_sale.click()
+        expect(page.get_by_text("Signal sent. Check the drawer.", exact=True)).to_be_visible()
+        assert page.evaluate("window.jobs.length") == 2
+        assert page.evaluate("window.pulses") == [[27, 112, 0, 50, 250]]
+        assert books() == before_drawer
         assert not books()["sales"]
         context.set_offline(False)
         go("/app/verticals")
@@ -214,6 +230,15 @@ with sync_playwright() as p:
             assert value in jobs[1]
         assert books() == saved
     page.get_by_role("button", name="Close receipt", exact=True).click()
+    drawer = page.get_by_role("button", name="Open cash drawer", exact=True)
+    if args.superstores:
+        assert page.evaluate("window.jobs.length") == 2
+        assert page.evaluate("window.pulses") == []
+        drawer.click()
+        expect(page.get_by_text("Signal sent. Check the drawer.", exact=True)).to_be_visible()
+        expect(drawer).to_have_count(0)
+        assert page.evaluate("window.jobs.length") == 3
+        assert books() == saved
     state = books()
     assert len(state["sales"]) == 1 and state["sales"][0]["total"] == sale_total
     primary = next(row for row in state["products"] if row["name"] == product_name)
@@ -230,6 +255,7 @@ with sync_playwright() as p:
         assert len(state["tenders"]) == 1 and not state["deni_ledger"]
         go("/sell")
         expect(page.get_by_role("button", name=re.compile(re.escape(product_name))).first).to_be_visible()
+        expect(drawer).to_have_count(0)
         assert books()["sales"] == state["sales"] and books()["sale_lines"] == state["sale_lines"]
     assert any(row["table"] == "sales" and row["synced_at"] is None for row in state["outbox"])
     sale_id = state["sales"][0]["id"]
@@ -262,6 +288,7 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Put on deni", exact=True).click()
         expect(page.get_by_text("Sold", exact=True)).to_be_visible()
         state = books()
+        expect(drawer).to_have_count(0)
         assert state["customers"][0]["balance"] == 5000
         assert state["products"][0]["stock_qty"] == 17
         assert sorted((row["method"], row["amount"]) for row in state["tenders"]) == [("cash", 10000), ("credit", 5000)]
@@ -292,6 +319,12 @@ with sync_playwright() as p:
         expect(page.get_by_text("Sold", exact=True)).to_be_visible()
         state = books()
         customer = state["customers"][0]
+        page.evaluate("window.shortWrite = true")
+        drawer.click()
+        expect(page.get_by_text(re.compile("Signal delivery uncertain"))).to_be_visible()
+        expect(drawer).to_have_count(0)
+        assert page.evaluate("window.jobs.length") == 1
+        assert books() == state
         split_sale = next(row for row in state["sales"] if row.get("customer_id") == customer["id"])
         split = [row for row in state["tenders"] if row["sale_id"] == split_sale["id"]]
         assert sorted((row["method"], row["amount"]) for row in split) == [("cash", 2000), ("credit", 3000)]
@@ -318,6 +351,7 @@ with sync_playwright() as p:
         expect(page.get_by_text("Sold", exact=True)).to_be_visible()
         state = books()
         assert state["products"][0]["stock_qty"] == 17
+        expect(drawer).to_have_count(0)
         assert sorted(row["total"] for row in state["sales"]) == [3000, 6000]
         assert sorted((row["method"], row["amount"]) for row in state["tenders"]) == [("cash", 6000), ("mtn_momo", 3000)]
         assert not state["customers"] and not state["deni_ledger"]

@@ -23,8 +23,19 @@ export type PrinterUsb = {
 let busy = false;
 
 export async function sendToPrinter(usb: PrinterUsb | undefined, bytes: Uint8Array, authorize?: () => Promise<boolean>) {
-  if (!usb) throw new Error("Direct USB is unavailable here. Use system printing instead.");
-  if (busy) throw new Error("Another print request is in progress.");
+  return transfer(usb, bytes, authorize, false);
+}
+
+export function pulseDrawer(usb: PrinterUsb | undefined, authorize: () => Promise<boolean>) {
+  // ESC p, connector pin 2, 100 ms on and 500 ms off. No receipt or cut.
+  return transfer(usb, new Uint8Array([27, 112, 0, 50, 250]), authorize, true);
+}
+
+async function transfer(usb: PrinterUsb | undefined, bytes: Uint8Array,
+  authorize: (() => Promise<boolean>) | undefined, drawer: boolean) {
+  if (!usb) throw new Error(drawer ? "Direct USB is unavailable here. Use the drawer key."
+    : "Direct USB is unavailable here. Use system printing instead.");
+  if (busy) throw new Error("Another USB request is in progress.");
   busy = true;
   let device: Printer | undefined;
   let claimed: number | undefined;
@@ -48,9 +59,13 @@ export async function sendToPrinter(usb: PrinterUsb | undefined, bytes: Uint8Arr
     const result = await device.transferOut(endpoint, bytes);
     if (result.status !== "ok" || result.bytesWritten !== bytes.length) throw new Error();
   } catch (error) {
+    if (drawer && writing) throw new Error("Signal delivery uncertain. Check the drawer before using the key.");
     if (writing) throw new Error("Print may be incomplete. Check the paper before trying again.");
     if (!device && error instanceof DOMException && error.name === "NotFoundError")
       throw new Error("Printer selection cancelled.");
+    if (drawer) throw new Error(claimed !== undefined
+      ? "Drawer opening was not authorized. Check the session, sale or owner PIN."
+      : "Cannot access the USB printer. Check the connection or use the drawer key.");
     if (claimed !== undefined) throw new Error("Reopen the receipt and try again.");
     throw new Error("Cannot access this USB printer. Check the connection or use system printing.");
   } finally {

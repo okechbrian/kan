@@ -373,3 +373,7 @@ Brian approved proceeding after the Windows preview. Use the planned USB or Blue
 ### D126 — Step 50.02 optional thermal receipt printing (2026-12-22)
 
 Brian authorized the thermal printer step and deferred physical scanner testing. Use the existing 80 mm ESC/POS profile through a user-selected USB printer with system print fallback. Only print on request after checkout or from receipt history. Never retry automatically, post another transaction or trigger a drawer. Retain all previous deferrals.
+
+### D127 — Step 50.03 cash drawer
+
+Brian approved explicit cashier opening after a completed sale with a positive cash portion, including split payments. Without a sale, require the signed-in owner to confirm their PIN. Printing, reprinting, credit-only and MoMo-only sales never trigger a drawer pulse. Reuse the optional USB ESC/POS printer connection. Keep checkout independent and all earlier deferrals including physical scanner and printer tests.
