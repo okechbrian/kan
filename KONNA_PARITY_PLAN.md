@@ -67,7 +67,7 @@ Legend: **partial** means code/helpers or a bounded local workflow exist; **unve
 | K46 / 46 | PWA install/update / H,K | D121 browser and migration checks passed locally, see HANDOFF.md | Physical phone install, restart, upgrade and recovery pending | Offline restart/update preserves books and outbox |
 | K47 / 47 | Android / H | Expo preview in clients/android, physical acceptance pending | Signed client, device and store account | Install, sell offline, sync and upgrade |
 | K48 / 48 | iOS / H | Simulator install and reinstall passed at e4b20b6, device acceptance pending | Signing, Apple account and device | Install, sell offline, sync and upgrade |
-| K49 / 49 | Windows / H | WebView2 preview implemented, signed upgrade acceptance pending | Installer, signing and updater | Install and upgrade preserve books |
+| K49 / 49 | Windows / H | Test-signed preview passed offline sale and MSIX upgrade at 3f323ea (run 51067675364), trusted distribution pending | Installer, signing and updater | Install and upgrade preserve books |
 | K50 / 50 | Optional hardware / H | `src/lib/hardware/`; partial | Actual scanner/printer/drawer/register tests | Each device works; sale works without any of them |
 | K51 / 51 | Real AI assistant / H | `src/lib/ai/guard.ts`; blocked | Provider, grounded tenant queries and action authorization | Isolation/injection/cost tests and real grounded response |
 | K52 / 52 | Banking / H | `src/lib/banking/partners.ts`; blocked | Licensed partner, KYC and settlement contracts | Actual partner balances/transfers reconcile |
