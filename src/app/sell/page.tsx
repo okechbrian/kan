@@ -7,7 +7,7 @@ import { AlertTriangle, Printer, Search } from "lucide-react";
 import { db, type Product, type Shift } from "../../lib/db";
 import { getCurrentUser } from "../../lib/session";
 import { ugx } from "../../lib/money";
-import { findByCode } from "../../lib/hardware/barcode";
+import { resolveScan } from "../../lib/hardware/barcode";
 import { isLowStock } from "../../lib/commerce/catalogue";
 import {quotePricing,parsePricing,overridePricing} from "../../lib/commerce/pricing";
 import { previewDispensing, recordSale } from "../../lib/sale";
@@ -295,7 +295,22 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
             type="text"
             placeholder="Find item or scan barcode"
             aria-label="Find item or scan barcode"
-            onKeyDown={event=>{if(event.key!=="Enter")return;event.preventDefault();const product=findByCode(products,search);if(product){addToCart(product);setSearch("");setToast(`Added ${product.name}`);}else setToast("No active product matches this code");}}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              const code = event.currentTarget.value;
+              if (event.repeat || !code) return;
+              setSearch("");
+              const result = resolveScan(products, code);
+              if (result.kind === "match") {
+                addToCart(result.product);
+                setToast(`Added ${result.product.name}`);
+              } else {
+                setToast(result.kind === "ambiguous"
+                  ? "Multiple products match. Choose the item manually."
+                  : "No active product matches this code");
+              }
+            }}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-xl border border-kan-navy/20 bg-white py-3 pr-4 pl-10 text-sm font-medium text-kan-navy outline-none focus:border-kan-navy"

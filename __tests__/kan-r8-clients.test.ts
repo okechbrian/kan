@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { retryDelay, shouldRetry, pendingItems, markSynced } from "../src/lib/sync/retry";
-import { normaliseScan, isLikelyBarcode, classifyScan, findByCode } from "../src/lib/hardware/barcode";
+import { normaliseScan, isLikelyBarcode, classifyScan, findByCode, resolveScan } from "../src/lib/hardware/barcode";
 import { receiptBytes, printableReceipt } from "../src/lib/hardware/escpos";
 
 const root = process.cwd();
@@ -44,6 +44,22 @@ describe("Kan R8 — optional barcode", () => {
     expect(classifyScan("5901234567890")).toBe("barcode");
     expect(classifyScan("https://example.com/qr")).toBe("qr");
     expect(classifyScan("123")).toBe("unknown");
+  });
+
+  it("refuses ambiguous scans regardless of catalogue order", () => {
+    const products = [{ barcode: "00123456" }, { sku_code: "0012-3456" }];
+    for (const list of [products, [...products].reverse()]) {
+      expect(resolveScan(list, "00123456").kind).toBe("ambiguous");
+      expect(findByCode(list, "00123456")).toBeUndefined();
+    }
+  });
+
+  it("counts one matching product once and keeps leading zeros", () => {
+    const product = { barcode: "00123456", sku_code: "00-123456" };
+    expect(resolveScan([product], " 00123456\r\n")).toEqual({ kind: "match", product });
+    for (const code of ["123456", " - ", "", "https://example.com/00123456"]) {
+      expect(resolveScan([product], code).kind).toBe("missing");
+    }
   });
 
   it("finds a product by barcode or SKU", () => {

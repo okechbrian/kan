@@ -1,3 +1,4 @@
+import { ScannerCheck } from "./ScannerCheck";
 import Link from "next/link";
 import { StatusBadge } from "../../../components/site/StatusBadge";
 
@@ -8,7 +9,7 @@ const DEVICES = [
     name: "Barcode / QR scanner",
     state: "now" as const,
     detail:
-      "Keyboard-wedge scanners need no driver: scan a code and it types into the search field. Scanning is optional; search and fast-mover tiles still work.",
+      "Connect a USB or Bluetooth scanner in keyboard mode. Set it to send Enter after each code. On Sell, tap Find item or scan barcode. Scan a product barcode or a QR code containing its SKU. You can always tap an item instead.",
   },
   {
     name: "Thermal receipt printer",
@@ -51,6 +52,7 @@ export default function HardwarePage() {
               <StatusBadge state={device.state} />
             </div>
             <p className="mt-2 text-sm leading-relaxed text-ink/60">{device.detail}</p>
+            {device.state === "now" && <ScannerCheck />}
           </section>
         ))}
       </div>

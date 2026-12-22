@@ -365,3 +365,7 @@ Brian approved the Expo iOS simulator preview only. Share the restricted till an
 ### D124 — Step 49 Windows preview (2026-12-22)
 
 Brian approved .NET 10, WebView2 and a test-signed MSIX installer. Keep one stable per-user profile across updates. Test with disposable signing credentials and isolated shop data. Public signing and distribution, physical device checks and previous deferrals remain pending.
+
+### D125 — Step 50.01 optional barcode and QR scanner (2026-12-22)
+
+Brian approved proceeding after the Windows preview. Use the planned USB or Bluetooth keyboard-wedge reader with an Enter suffix. Preserve manual sale and offline checkout. No printer, drawer or register work. Actual reader acceptance requires hardware. Prior deferrals stay open.

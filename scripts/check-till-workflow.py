@@ -76,6 +76,22 @@ with sync_playwright() as p:
         assert page.evaluate("localStorage.getItem('kan_vertical')") == ("kiosks" if args.kiosks else "bars" if args.bars else "food_shops")
 
     if args.superstores:
+        page.evaluate("async () => { await navigator.serviceWorker.ready; }")
+        go("/more/hardware")
+        page.reload(wait_until="networkidle")
+        context.set_offline(True)
+        page.reload(wait_until="networkidle")
+        probe = page.get_by_role("textbox", name="Test scanner", exact=True)
+        probe.press_sequentially(primary_barcode)
+        probe.press("Enter")
+        expect(page.get_by_role("status").filter(has_text=primary_barcode)).to_be_visible()
+        expect(probe).to_be_focused()
+        probe.press_sequentially(secondary_sku)
+        probe.press("Enter")
+        expect(page.get_by_role("status").filter(has_text=secondary_sku)).to_be_visible()
+        expect(probe).to_have_value("")
+        assert not books()["sales"]
+        context.set_offline(False)
         go("/app/verticals")
         page.get_by_role("button", name="Superstores", exact=True).click()
         till = page.get_by_role("link", name="Open superstore till", exact=True)
@@ -137,11 +153,14 @@ with sync_playwright() as p:
         scanner.press("Enter")
         expect(page.get_by_text("No active product matches this code", exact=True)).to_be_visible()
         expect(cart.get_by_role("button", name=re.compile("Charge UGX"))).to_have_count(0)
-        scanner.fill("")
+        expect(scanner).to_have_value("")
+        expect(scanner).to_be_focused()
         for code in [primary_barcode, primary_barcode, secondary_sku]:
             scanner.press_sequentially(code)
             scanner.press("Enter")
             expect(scanner).to_have_value("")
+            expect(scanner).to_be_focused()
+            scanner.press("Enter")  # Extra suffix must not duplicate a line.
         page.get_by_role("button", name=re.compile(secondary_name)).first.click()
     else:
         product.click()
