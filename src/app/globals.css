@@ -76,7 +76,7 @@
     margin-top: 0.75rem;
   }
 
-  [data-register-cash="true"] {
+  div[data-register-cash="true"] {
     max-width: 52rem;
   }
 
