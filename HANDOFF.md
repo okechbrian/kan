@@ -565,3 +565,9 @@ Local verification: lint, production build, standalone typecheck, 403 tests pass
 Gap: no Android project or installable artifact. Work in clients/android and the Android build workflow. Dependencies: Expo, React Native WebView, Android SDK, a test signing key, and a device. Pair an isolated branch online, check offline readiness, unlock offline and sell, then reconnect and reconcile the synced sale and stock. Upgrade without uninstalling, verify the queue survives and replay is idempotent. No live merchant fixtures or Play release.
 
 Step 47 preview 728fb02 produced a non-debuggable API 36 standalone Android release. Local Android tools verified the preview package and v2/v3 signatures with this PC’s test key. CI 50807432304 passed. The first emulator timed out before device detection. The emulator now runs on a separate runner with a bounded boot check. For build, signing, device acceptance and Play gates see clients/android/README.md. No phone or store acceptance claimed.
+
+Android follow-up at 812ff92 passed Actions 50813151185 (emulator setup, offline reopen and same-version reinstall) and web CI 50813151161. Physical offline sale, sync and version upgrade remain pending.
+
+## Step 48 / K48 iOS preview (D123)
+
+The shared Expo client in clients/android lacks an iOS target. Add an app-bound WKWebView and a macOS simulator workflow in .github/workflows/ios.yml. Use a fresh iPhone simulator with no account or books. Open /pos and verify the setup UI, then reinstall and relaunch. Requires Xcode, CocoaPods and the public Kan setup route. No merchant transactions or credentials. Signed-device offline sale, sync, upgrade and store acceptance remain pending.

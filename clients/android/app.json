@@ -5,9 +5,19 @@
     "version": "0.1.0",
     "icon": "./icon.png",
     "platforms": [
-      "android"
+      "android",
+      "ios"
     ],
     "backgroundColor": "#070D35",
+    "ios": {
+      "bundleIdentifier": "com.pwata.kan.preview",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "WKAppBoundDomains": ["kan-sme.vercel.app"],
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": false }
+      }
+    },
     "android": {
       "package": "com.pwata.kan.preview",
       "versionCode": 1,

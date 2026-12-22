@@ -46,7 +46,10 @@ function Till() {
         </View>
       ) : (
         <WebView key={attempt} ref={web} source={source}
-          // Route every scheme through our own check instead of Android's external intent handler.
+          // Apply the same URL check before either platform can open external links.
+          limitsNavigationsToAppBoundDomains
+          allowsBackForwardNavigationGestures
+          onContentProcessDidTerminate={() => setError(true)}
           originWhitelist={["*"]}
           onShouldStartLoadWithRequest={request => {
             if (isKanUrl(request.url)) return true;

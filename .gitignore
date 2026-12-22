@@ -17,3 +17,5 @@ Thumbs.db
 *.jks
 *.apk
 *.aab
+
+/clients/android/ios/

@@ -24,3 +24,11 @@ Before publication, confirm the business’s Play Console identity, final packag
 - [App review](https://support.google.com/googleplay/android-developer/answer/9859455)
 - [Account deletion](https://support.google.com/googleplay/android-developer/answer/13327111)
 - [Personal account testing](https://support.google.com/googleplay/android-developer/answer/14151465)
+
+## Step 48 — iPhone simulator only
+
+The existing directory now hosts both Expo targets. On an Apple Silicon Mac with Xcode, CocoaPods and an iPhone simulator, run `npm ci`, `npm test`, then `npx expo run:ios --configuration Release` from this directory. Alternatively, download Kan-iOS-simulator from a successful iOS simulator preview workflow, unzip Kan-simulator.zip and drag the .app onto a booted iPhone simulator.
+
+Open Kan Test while online. The shared /pos entry should show Join existing shop on a clean install. The workflow checks this screen before and after reinstall using Vision on the runner. It never signs in. The preview points at production. Do not enter real shop details. If the web process closes, reopen the till and check Sales before retrying checkout. Keep the app installed to preserve unsynced work.
+
+Simulator builds cannot be installed on an iPhone. Before release, verify a signed build on a real iPhone with a dedicated synthetic branch, including offline PIN, cold launch, sale, queued upgrade and exactly-once reconciliation as above. Check WebKit data retention, backups, restore, privacy disclosures, account deletion, App Store functionality requirements and reviewer access. Apple enrollment, device testing and distribution remain pending.

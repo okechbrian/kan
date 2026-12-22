@@ -357,3 +357,7 @@ Brian approved PWA installation and upgrades ahead of Step 45. Billing stays blo
 ### D122 — Step 47 Android client (2026-12-21)
 
 Brian approved Android with Expo after Step 46. Keep the web till, tenant checks and sync contract in a restricted Android WebView. Test builds use a separate package and test signature. No store publication or production signing. Physical phone checks, Step 45 and all previous deferrals remain pending.
+
+### D123 — Step 48 iOS simulator preview (2026-12-22)
+
+Brian approved the Expo iOS simulator preview only. Share the restricted till and sync contract. No developer credentials, distribution signing, physical iPhone test or store publication. Keep Android field acceptance and all earlier deferrals pending.
