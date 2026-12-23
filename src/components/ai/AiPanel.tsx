@@ -1,156 +1,110 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles } from "lucide-react";
-import { db } from "../../lib/db";
-import { ugx } from "../../lib/money";
-import { StatusBadge } from "../site/StatusBadge";
+import { useRouter } from "next/navigation";
+import { ownerContext } from "../../lib/dashboard/access";
+import { SAFE_FALLBACK } from "../../lib/ai/guard";
 
-const SAFE =
-  "I cannot answer that yet. Ask about using the till, stock, credit or reports. When a live AI service is connected, answers will come from your own records.";
-
-const QUICK_PROMPTS = [
-  "How do I close the till and check cash variance?",
-  "How does credit (deni) collection work?",
-  "How do I pair a second phone to my shop?",
-  "How do I export a backup of my shop books?",
+const prompts = [
+  "How much did we sell today?", "Compare sales over the last seven days.",
+  "What were our expenses this week?", "How many products are low on stock?",
+  "What is our deni balance?", "How many expiry alerts do we have?"
 ];
 
+type Result = { answer: string; branch?: string; asOf?: string };
+
 export function AiPanel() {
+  const router = useRouter();
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [pin, setPin] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
   const [asking, setAsking] = useState(false);
-  const [snapshot, setSnapshot] = useState<{
-    todaySales: number;
-    lowStock: number;
-    deniTotal: number;
-  } | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const request = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    async function load() {
-      const prefix = new Date().toISOString().slice(0, 10);
-      const [sales, products, customers] = await Promise.all([
-        db.sales.toArray(),
-        db.products.toArray(),
-        db.customers.toArray(),
-      ]);
-      const todaySales = sales
-        .filter((s) => s.status === "completed" && s.created_at.startsWith(prefix))
-        .reduce((sum, s) => sum + s.total, 0);
-      const lowStock = products.filter((p) => p.active && p.stock_qty <= 5).length;
-      const deniTotal = customers.reduce((sum, c) => sum + Math.max(0, c.balance), 0);
-      setSnapshot({ todaySales, lowStock, deniTotal });
-    }
-    void load();
+    const clear = () => {
+      request.current?.abort();
+      setQuestion(""); setPin(""); setResult(null); setConfirm(false); setAsking(false);
+    };
+    const hide = () => { if (document.hidden) clear(); };
+    window.addEventListener("kan-session", clear);
+    window.addEventListener("storage", clear);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      request.current?.abort();
+      window.removeEventListener("kan-session", clear);
+      window.removeEventListener("storage", clear);
+      document.removeEventListener("visibilitychange", hide);
+    };
   }, []);
 
-  async function ask(q?: string) {
-    const promptText = (q ?? question).trim();
-    if (!promptText || asking) return;
-    if (q) setQuestion(q);
-    setAsking(true);
+  async function ask() {
+    if (!question.trim() || asking || pin.length < 4) return;
+    const scope = new AbortController();
+    request.current = scope;
+    setAsking(true); setResult(null); setPin(""); setConfirm(false);
     try {
-      const context = snapshot
-        ? `Today sales: ${ugx(snapshot.todaySales)}; Low stock items: ${snapshot.lowStock}; Open deni: ${ugx(snapshot.deniTotal)}.`
-        : "";
+      const owner = await ownerContext();
       const response = await fetch("/api/ai/assist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: promptText, context }),
+        method: "POST", cache: "no-store", signal: scope.signal,
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({question:question.trim(),shop:owner.shopId,actor:{id:owner.userId,pin}})
       });
-      const data = await response.json().catch(() => ({}));
-      setAnswer(String(data.answer ?? SAFE));
+      const data = await response.json();
+      const current = await ownerContext(owner.shopId);
+      if (scope.signal.aborted || owner.userId !== current.userId) return;
+      if (response.ok && data.shop === owner.shopId && data.asOf) setResult(data);
+      else setResult({answer: data.answer ?? (response.status === 429 ? "Request limit reached. Try again later or use Reports."
+        : data.error === "enterprise_required" ? "This assistant requires an active Enterprise plan."
+        : response.status === 401 || response.status === 403 ? "Check your cloud owner sign-in and owner PIN."
+        : response.status === 404 ? "Pair this till to an active branch in your business."
+        : SAFE_FALLBACK)});
     } catch {
-      setAnswer(SAFE);
+      if (!scope.signal.aborted) setResult({answer:"Unable to reach the assistant. Check your connection or use Reports."});
     } finally {
-      setAsking(false);
+      if (!scope.signal.aborted) setAsking(false);
     }
   }
 
-  return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-navy sm:text-3xl">
-          <Sparkles className="h-6 w-6 text-teal" />
-          AI assistant
-        </h1>
-        <StatusBadge state="partner" />
-      </header>
-      <p className="text-sm text-navy/65">
-        Enterprise feature with strict guardrails (phone/email redaction, crisis
-        detection, no invented figures). A live LLM key is not connected yet —
-        nothing here is fabricated.
-      </p>
+  function edit(text: string) {
+    setQuestion(text); setResult(null); setConfirm(false);
+  }
 
-      {snapshot && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-navy/10 bg-white p-4">
-            <p className="text-xs font-semibold uppercase text-navy/60">
-              Local today sales
-            </p>
-            <p className="ugx-amount mt-1 text-xl font-bold text-navy">
-              {ugx(snapshot.todaySales)}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-navy/10 bg-white p-4">
-            <p className="text-xs font-semibold uppercase text-navy/60">
-              Low stock alerts
-            </p>
-            <p className="ugx-amount mt-1 text-xl font-bold text-navy">
-              {snapshot.lowStock}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-navy/10 bg-white p-4">
-            <p className="text-xs font-semibold uppercase text-navy/60">
-              Open credit (deni)
-            </p>
-            <p className="ugx-amount mt-1 text-xl font-bold text-navy">
-              {ugx(snapshot.deniTotal)}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <div className="rounded-2xl border border-navy/10 bg-white p-5 shadow-sm">
-        <div className="mb-3 flex flex-wrap gap-2">
-          {QUICK_PROMPTS.map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => void ask(item)}
-              className="rounded-full border border-navy/15 bg-softwhite px-3 py-1.5 text-xs font-semibold text-navy hover:bg-teal/20"
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-        <label className="block text-sm font-semibold text-navy">
-          Ask a question
-          <textarea
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
-            rows={3}
-            className="mt-1.5 w-full rounded-xl border border-navy/20 bg-white px-4 py-3 text-sm text-navy outline-none focus:border-navy"
-            placeholder="How do I close the till?"
-          />
-        </label>
-        <button
-          type="button"
-          onClick={() => void ask()}
-          disabled={asking || !question.trim()}
-          className="btn-primary mt-3 disabled:opacity-50"
-        >
-          {asking ? "Checking..." : "Ask"}
-        </button>
-        {answer ? (
-          <p
-            role="status"
-            className="mt-4 rounded-xl border border-navy/10 bg-softwhite p-4 text-sm leading-relaxed text-navy/80"
-          >
-            {answer}
-          </p>
-        ) : null}
+  return <div className="mx-auto max-w-3xl space-y-5 text-navy">
+    <header>
+      <h1 className="flex items-center gap-2 text-2xl font-bold"><Sparkles className="h-6 w-6 text-teal" />AI assistant</h1>
+      <p className="mt-2 text-sm">Enterprise owners · Synced records for the paired branch · Uganda time</p>
+    </header>
+    <div className="card space-y-4">
+      <div className="grid gap-2 sm:grid-cols-2">
+        {prompts.map(text => <button key={text} type="button" disabled={asking} onClick={() => edit(text)}
+          className="min-h-12 rounded-xl border border-navy/15 px-3 py-2 text-left text-sm font-semibold hover:bg-teal/10">{text}</button>)}
       </div>
+      <label className="block text-sm font-semibold">Ask about your branch
+        <textarea className="input mt-1 w-full" rows={3} disabled={asking} maxLength={320}
+          placeholder="How much did we sell today?" value={question} onChange={e => edit(e.target.value)} />
+      </label>
+      <p className="text-sm">Groq identifies the report from selected keywords. Kan calculates the figures. Leave names and contact details out of your question. Unsynced sales are excluded.</p>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={e => {e.preventDefault(); void ask();}}>
+        <label className="block text-sm font-semibold">Owner PIN
+          <input type="password" inputMode="numeric" autoComplete="off" disabled={asking}
+            className="input mt-1 block w-40" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g,""))}/>
+        </label>
+        <button className="btn-primary min-h-11 disabled:opacity-50" disabled={asking || !question.trim() || pin.length < 4}>
+          {asking ? "Checking…" : "Ask"}
+        </button>
+      </form>
     </div>
-  );
+    {result && <section role="status" className="card space-y-3">
+      {result.asOf && <p className="text-sm font-semibold">{result.branch} · {new Date(result.asOf).toLocaleString("en-GB",{timeZone:"Africa/Kampala"})} EAT</p>}
+      <p className="text-lg">{result.answer}</p>
+      {result.asOf && (confirm ? <div className="flex flex-wrap gap-2">
+        <button className="btn-primary min-h-11" onClick={() => router.push("/app/reports")}>Confirm opening Reports</button>
+        <button className="btn-secondary min-h-11" onClick={() => setConfirm(false)}>Cancel</button>
+      </div> : <button className="btn-secondary min-h-11" onClick={() => setConfirm(true)}>View reports</button>)}
+    </section>}
+    <p className="text-sm">Read only. The assistant cannot post sales, send money or change your books.</p>
+  </div>;
 }

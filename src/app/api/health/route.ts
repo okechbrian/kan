@@ -14,7 +14,7 @@ export async function GET() {
       process.env.FLW_WEBHOOK_SECRET || process.env.MOMO_WEBHOOK_SECRET
         ? "configured"
         : "not_configured",
-    ai: process.env.GEMINI_API_KEY ? "configured" : "not_configured",
+    ai: process.env.GROQ_API_KEY ? "configured" : "not_configured",
     timestamp: new Date().toISOString(),
   });
 }

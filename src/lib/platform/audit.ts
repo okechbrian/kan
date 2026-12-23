@@ -13,6 +13,7 @@ export const AUDIT_ACTIONS = [
   "staff.pin_reset",
   "staff.legacy_disabled",
   "till.pin_denied",
+  "ai.request",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

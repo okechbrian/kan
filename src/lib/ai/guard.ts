@@ -5,7 +5,7 @@ export function aiStatus(apiKeyPresent: boolean) {
 }
 
 export function isCrisis(text: string) {
-  return /\b(suicid|self[- ]?harm|kill myself|end my life|hurt myself)\b/i.test(text);
+  return /\b(suicid(?:e|al)?|self[- ]?harm|kill myself|end my life|hurt myself)\b/i.test(text);
 }
 
 export function redactSensitive(text: string) {
@@ -19,8 +19,8 @@ export function redactSensitive(text: string) {
 export function guardQuestion(text: string): GuardResult {
   const clean = text.trim();
   if (clean.length === 0) return { allowed: false, reason: "empty_question" };
-  if (clean.length > 800) return { allowed: false, reason: "question_too_long" };
   if (isCrisis(clean)) return { allowed: false, reason: "crisis" };
+  if (clean.length > 800) return { allowed: false, reason: "question_too_long" };
   return { allowed: true };
 }
 
@@ -47,4 +47,4 @@ export function buildPrompt(question: string, context: string) {
 }
 
 export const SAFE_FALLBACK =
-  "I cannot answer that yet. Ask about using the till, stock, credit or reports. When a live AI service is connected, answers will come from your own records.";
+  "I cannot answer that yet. The assistant needs a working connection to Groq. Use Reports to check your figures.";

@@ -414,7 +414,7 @@ Attendant never sees `/home`.
 
 ## 27. AI, banking and support — `/app/ai`, `/app/banking`, `/support` (R10–R11)
 
-- `/app/ai`: `With partner` state; asks are guarded and answered with an honest safe fallback while no model key is configured; crisis input is handled before any model call.
+- `/app/ai` and `/app/assistant`: Enterprise owner sign-in and PIN. Groq classifies bounded keywords. Kan displays synced branch figures, date and source. Confirm before opening Reports. No financial actions. Crisis, missing configuration and connection failures return safe messages.
 - `/app/banking`: every feature `With partner`; no balances, transfers or wallet numbers are shown.
 - `/support`: short counter-focused help, links to legal/data pages, contact marked `[to be confirmed]`.
 

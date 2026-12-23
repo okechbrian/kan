@@ -381,3 +381,7 @@ Brian approved explicit cashier opening after a completed sale with a positive c
 ### D128 — Step 50.04 touchscreen register
 
 Brian approved the next hardware substep. Reuse the shared desktop till and Windows client. Offer on-screen entry for cash on wide touch displays without requiring hardware. Keep all earlier deferrals including physical peripheral acceptance.
+
+### D129 — Step 51 tenant-data assistant
+
+Brian authorized Step 51 and deferred all physical hardware testing. Use Groq GPT-OSS 20B with a bounded classification task. Require a cloud owner, a verified branch owner PIN and the existing Enterprise entitlement. Only a limited vocabulary of question words goes to the provider. Kan calculates the answer from synced records. Report navigation requires confirmation. No model-initiated ledger writes or money actions. Earlier deferrals remain open.
