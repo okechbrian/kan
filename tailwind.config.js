@@ -31,6 +31,11 @@ module.exports = {
           DEFAULT: "#070D35",
           dark: "#11194D",
           soft: "#E6FAF8",
+          // Legacy till brand aliases: keep checkout surfaces opaque and readable.
+          navy: "#070D35",
+          white: "#FAFAFF",
+          teal: "#42DFD1",
+          guava: "#FF806B",
         },
         sun: "#FF806B",
       },
