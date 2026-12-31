@@ -1,26 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CloudOff, RefreshCw, Wifi } from "lucide-react";
+import { CloudOff, LockKeyhole, RefreshCw, Wifi } from "lucide-react";
 import { isOnline, syncNow, getDeviceToken } from "../lib/sync";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
 import Link from "next/link";
 import { getSyncProof } from "../lib/sync-proof";
 
-export function OnlinePill({ onDark = false }: { onDark?: boolean }) {
+export function OnlinePill({ onDark = false, compact = false }: { onDark?: boolean; compact?: boolean }) {
   const [online, setOnline] = useState(true);
+  const [ready, setReady] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState("");
   const [unlocked, setUnlocked] = useState(false);
-  const pending = useLiveQuery(() => db.outbox.filter((row) => row.synced_at === null).count(), [], 0);
+  const pending = useLiveQuery(() => db.outbox.filter((row) => row.synced_at === null).count(), []);
 
   useEffect(() => {
     setOnline(isOnline());
     setHasToken(!!getDeviceToken());
     const checkProof = () => setUnlocked(!!getSyncProof());
     checkProof();
+    setReady(true);
     window.addEventListener("kan-session", checkProof);
 
     const handleOnline = () => {
@@ -61,6 +63,41 @@ export function OnlinePill({ onDark = false }: { onDark?: boolean }) {
       setSyncing(false);
     }
   };
+
+  // The compact Sell header keeps state and actions independent, with room for the branch name.
+  if (compact) {
+    if (!ready || (hasToken && pending === undefined)) {
+      return <span role="status" className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-kan-white/85">Checking…</span>;
+    }
+    if (!hasToken) {
+      return (
+        <span role="status" title="This till is not connected to a cloud shop" className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold text-kan-white/85">
+          <CloudOff className="h-3 w-3" aria-hidden="true" />
+          Local only
+        </span>
+      );
+    }
+    const status = syncing ? "Syncing" : !online ? "Offline" : pending ? "Pending sync" : "Online";
+    return (
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1">
+        <span role="status" className={"inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold text-kan-navy " + (online ? "bg-kan-teal" : "bg-kan-guava")}>
+          {online ? <Wifi className="h-3 w-3" aria-hidden="true" /> : <CloudOff className="h-3 w-3" aria-hidden="true" />}
+          {status}
+        </span>
+        {!unlocked && (
+          <Link href="/pin" aria-label="Unlock to sync" title="Unlock to sync" className="inline-flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[10px] font-semibold text-kan-teal">
+            <LockKeyhole className="h-4 w-4" aria-hidden="true" />
+            Unlock
+          </Link>
+        )}
+        <button type="button" aria-label={syncing ? "Syncing" : "Sync now"} title="Sync now" onClick={handleSync} disabled={syncing || !online} className="inline-flex min-h-11 min-w-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md px-1 text-[10px] font-semibold text-kan-teal disabled:opacity-50">
+          <RefreshCw className={"h-4 w-4 " + (syncing ? "animate-spin motion-reduce:animate-none" : "")} aria-hidden="true" />
+          Sync
+        </button>
+        {lastSync && <span role="status" className="basis-full min-w-0 break-words text-right text-xs text-kan-white/80">{lastSync}</span>}
+      </div>
+    );
+  }
 
   if (!hasToken) {
     return (

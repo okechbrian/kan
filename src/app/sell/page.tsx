@@ -250,19 +250,12 @@ function SellTill({ dispensing, setDispensing }: { dispensing: boolean; setDispe
 
   return (
     <main className="mx-auto min-h-screen max-w-[420px] bg-kan-white pb-72 lg:max-w-7xl lg:pb-20">
-      <header className="sticky top-0 z-20 bg-kan-navy px-4 py-3 text-kan-white shadow-sm print:hidden">
-      <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <KanLogo variant="primary" className="h-5 w-auto min-w-[60px]" />
-            <h1 className="truncate text-base font-bold">{shopName}</h1>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {shift && (
-              <span className="rounded-full bg-kan-teal/20 px-2 py-0.5 text-[11px] font-bold text-kan-teal">
-                Till open
-              </span>
-            )}
-            <OnlinePill onDark />
+      <header className="sticky top-0 z-20 bg-kan-navy px-4 py-2 text-kan-white shadow-sm print:hidden">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+          <KanLogo variant="primary" className="col-start-1 row-start-1 h-7 w-auto min-w-[80px]" />
+          <h1 className="col-span-2 row-start-2 min-w-0 break-words text-base font-bold leading-snug lg:col-span-1 lg:col-start-2 lg:row-start-1">{shopName}</h1>
+          <div className="col-start-2 row-start-1 flex min-w-0 justify-end lg:col-start-3">
+            <OnlinePill onDark compact />
           </div>
         </div>
       </header>
