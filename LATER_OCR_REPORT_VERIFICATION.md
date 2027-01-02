@@ -1,8 +1,9 @@
-# Step 17 — OCR Receipt Verification at Shift Close
+# Later plan — OCR verification of a printed sales report at shift close
 
 **Status:** Plan only. Not authorized for implementation until owner signs off.
-**Depends on:** Steps 01–16 (shift close, Tender schema, offline sync, purchasing). Step 16 purchasing is cloud-only; this step's offline path must not depend on it.
-**Inspiration:** Allan Tumuhimbise's Scan & Keep (Mea Global Inc) — OCR on till slips to recover where money went. KAN inverts it: the till photographs *its own* printed receipt to prove where the shop's money went.
+**Placement:** This is a later idea, outside the sequential plan. It is not a numbered step. Step 17 in `LOCKED_PLAN.md` and `IMPLEMENTATION_PLAN.md` is sale pricing, verified deployed at 22d1d4c. The current authorized work is Step 51, the tenant-data AI assistant (D129). This file does not change that order and does not authorize any work.
+**Depends on:** The existing shift close, the `Tender` records, offline sync, and the printable Sales report (Step 41.01). Step 16 purchasing is cloud-only; this plan's offline path must not depend on it.
+**Inspiration:** Allan Tumuhimbise's Scan & Keep (Mea Global Inc) — OCR on till slips to recover where money went. KAN adapts it: at close, the till photographs a printed sales report for the shift's period and checks it against the ledger.
 
 ---
 
@@ -10,9 +11,11 @@
 
 KAN's shift-close computes **expected cash** from ledger entries: float + cash sales + cash deni collections − draws − expenses − change. The attendant counts notes and coins and enters the number. Variance = counted − expected.
 
-That works only if the ledger is honest. **Okulya** — staff eating stock, voiding sales silently, marking cash as MoMo — never touches the expected-cash math because the system has no independent witness. The paper receipt the till prints is the one artifact that exists outside the database. If the physical paper disagrees with the ledger, someone lied, and the owner can see it without being in the room.
+That works only if the ledger is honest. **Okulya** — staff eating stock, voiding sales silently, marking cash as MoMo — never touches the expected-cash math because the system has no independent witness. A report printed from the ledger and kept on paper is one artifact that exists outside the database. If the printed figures later disagree with the ledger, something changed after printing or someone altered the books, and the owner can see it without being in the room.
 
 This is a **zero-trust audit at the physical-digital boundary**. It does not replace the ledger. It verifies it.
+
+A single sale receipt cannot do this job. Kan receipts are per sale, and DOMAIN.md says an on-screen receipt is optional and printing is not required. The document to photograph is a printed **Sales report** (see §4).
 
 ## 2. Design principles (from DOMAIN.md)
 
@@ -46,6 +49,15 @@ This is a **zero-trust audit at the physical-digital boundary**. It does not rep
 
 ## 4. Where it plugs into the existing flow
 
+### The document to photograph
+
+- **Sales report (Step 41.01)** exists and has a Print button. For the selected Uganda business dates it shows gross sales, returns, net sales, completed sales, and a payment-method table (cash, MTN MoMo, Airtel Money, credit) for completed sales before returns. Screen, CSV and print use the same figures (D102).
+- It is filtered by **Uganda business date, not by shift**. Sales belong to a shift (`Sale.shift_id`), but the Sales report has no shift filter. If one shift covers the whole business day, the day's report matches that shift. If a day has more than one shift, the day's printed report covers all of them, and the ledger side must use the same dates.
+- **Till close report (Step 43.05)** is per shift, but it shows only opened, closed, opening float, expected cash, counted cash and variance. It has no sales totals or payment split, and no print control was found on that page. It is not the document for the OCR sales comparison.
+- The scheduled daily sales report (Step 44) covers the previous completed Uganda business day and offers a CSV download. No print control was found there.
+
+A shop with no printer cannot produce the paper. The photo step is skippable, so close still works.
+
 ### Current close (DOMAIN.md § Evening)
 
 1. System shows expected cash.
@@ -54,15 +66,15 @@ This is a **zero-trust audit at the physical-digital boundary**. It does not rep
 4. System shows MoMo recorded today.
 5. Shift ends.
 
-### New close (Step 17)
+### Proposed close (later, not authorized)
 
 1. System shows expected cash. *(unchanged)*
 2. Attendant counts, enters counted amount. *(unchanged)*
-3. **New:** Prompt — "Photograph today's printed receipt." Camera opens, attendant snaps the till slip (or skips).
-4. System runs Tesseract locally. Extracts: date, total sales, payment-method breakdown if printed, item lines if present.
+3. **New:** Prompt — "Photograph the printed Sales report for this shift's day." Camera opens, attendant snaps the printed report (or skips).
+4. System runs Tesseract locally. Extracts: the report's date or date range, gross sales, returns, net sales, and the payment-method totals if printed.
 5. If confidence < threshold → auto-escalate to Google Vision (if online) or mark "low confidence, review."
-6. System compares OCR totals against ledger totals for that shift. Mismatch → flagged, not blocking.
-7. Variance shown as before, now with an OCR cross-check line: "Receipt total UGX X vs ledger UGX Y — match / mismatch."
+6. System compares the OCR sales totals with the ledger's sales totals for the same period, and each payment-method total with the matching tender total. Mismatch → flagged, not blocking.
+7. Variance is shown as before (counted cash vs expected cash). Separately, an OCR cross-check line reads: "Printed gross sales UGX X vs ledger gross sales UGX Y — match / mismatch," with the same for each payment method.
 8. Shift ends. Photo stored (local + optional cloud) linked to the Shift record.
 
 **Non-negotiable:** Step 3 is skippable. A duuka with no printer, a dead phone battery, or a hostile attendant must still close. The OCR layer is advisory evidence, not a gate.
@@ -80,24 +92,40 @@ This is a **zero-trust audit at the physical-digital boundary**. It does not rep
 Additive only. No rewrites of existing tables.
 
 ```
-ReceiptPhoto
+ReportPhoto
   id, shop_id, shift_id, user_id,
   created_at,
   image_url (local path or object URL),
   ocr_engine (tesseract|vision|none),
   ocr_raw_text (text),
   ocr_confidence (integer 0-100, nullable),
-  extracted_total_ugx (integer, nullable),
-  extracted_date (date, nullable),
+  extracted_period_from (Uganda date, nullable),
+  extracted_period_to (Uganda date, nullable),
+  extracted_gross_sales_ugx (integer, nullable),
+  extracted_returns_ugx (integer, nullable),
+  extracted_net_sales_ugx (integer, nullable),
+  extracted_cash_ugx (integer, nullable),
+  extracted_mtn_momo_ugx (integer, nullable),
+  extracted_airtel_money_ugx (integer, nullable),
+  extracted_credit_ugx (integer, nullable),
   status (captured|parsed|low_confidence|review_pending|reviewed),
   review_note (text, nullable),
   reviewed_by_user_id (nullable), reviewed_at (nullable)
 
 Shift (existing) gains optional:
-  receipt_photo_id (nullable FK)
+  report_photo_id (nullable FK)
 ```
 
-The comparison itself is derived at read time: `Shift.expected_cash` vs `ReceiptPhoto.extracted_total_ugx`. Do not persist a separate "match" boolean — recompute it so ledger corrections propagate.
+The comparison is like-for-like and derived at read time:
+
+- Printed gross sales vs the ledger's gross sales for the same period.
+- Printed returns and net sales vs the ledger's returns and net sales for the same period.
+- Each printed payment-method total vs the matching tender total (cash, MTN MoMo, Airtel Money, credit) for completed sales in the same period.
+- The period is the Uganda business date or date range printed on the report. When the shift is the only shift on that date, this is the shift's sales. When a date has several shifts, compare against all sales on those dates, not one shift.
+
+Do **not** compare against `Shift.expected_cash`. Expected cash is opening float + cash sales + cash deni collections − cash draws − cash expenses − change already accounted. It leaves out mobile money and deni sales, so it would disagree with a sales total even when the shift balances. Expected cash stays the comparison for the counted cash (variance), which is unchanged.
+
+Do not persist a separate "match" boolean — recompute it so ledger corrections propagate.
 
 ## 7. Preprocessing pipeline (before Tesseract)
 
@@ -115,26 +143,28 @@ Implement as a pure function chain in the till's client code (OpenCV.js or a min
 
 Tesseract returns flat text. The parser is KAN-specific regex + heuristics, not a generic NLP model:
 
-- **Date:** match `DD/MM/YYYY`, `DD-MM-YYYY`, or Uganda-format day-first patterns near the top of the slip. Cross-check against shift `opened_at` (same Uganda calendar day).
-- **Total:** largest integer near keywords `TOTAL`, `TOTAL UGX`, `SUM`. Reject if multiple candidates within 10% of each other — ambiguous, flag amber.
-- **Payment split:** if the slip prints `CASH` / `MOMO` / `CREDIT` lines, extract each. Compare against `Tender` aggregates for the shift.
-- **Item lines:** optional in v1. Name + qty + unit price. Useful later for cross-checking `SaleLine` counts, not required for the money audit.
+- **Date / period:** match `DD/MM/YYYY`, `DD-MM-YYYY`, `YYYY-MM-DD`, or Uganda-format day-first patterns, including the Sales report's "From" and "To" Uganda dates. Cross-check against the shift's `opened_at` / `closed_at` (Uganda calendar day).
+- **Sales totals:** read the labelled `Gross sales`, `Returns` and `Net sales` figures. If a label is missing or two candidates conflict, flag amber rather than guessing.
+- **Payment split:** read the payment-method table (`Cash`, `MTN MoMo`, `Airtel Money`, `Credit`). Compare each against the matching `Tender` totals for completed sales in the same period.
+- **Item lines:** optional. The Sales report lists top products with quantity and revenue. Useful later for cross-checking `SaleLine` counts, not required for the money audit.
 
 All extracted integers validated: non-negative, ≤ reasonable shop-day ceiling (configurable, default 50,000,000 UGX). Out-of-range → red flag, no auto-compare.
 
 ## 9. Phased implementation
 
+These phases are only a proposal for if and when the owner authorizes this later idea. They are not steps in `IMPLEMENTATION_PLAN.md`.
+
 ### Phase A — Capture only (1–2 days)
 
-- Add "Photograph receipt" prompt to close UI. Store image locally, link to Shift.
+- Add "Photograph the printed Sales report" prompt to close UI. Store image locally, link to Shift.
 - No OCR yet. Proves the workflow and UI don't break close.
 - Acceptance: close with photo, close without photo, offline close with photo, photo survives backup/restore.
 
 ### Phase B — Tesseract in browser (3–5 days)
 
 - Bundle tesseract.js + English/Swahili trained data. Run preprocessing + OCR client-side on captured photo.
-- Parser extracts date + total. Display comparison line on close screen.
-- Acceptance: on 20 real till-slip photos (mix of clean/tilted/faded), ≥ 15 produce a green or amber parse; zero crashes; close never blocked.
+- Parser extracts period, sales totals and payment-method totals. Display comparison lines on close screen.
+- Acceptance: on 20 real printed Sales report photos (mix of clean/tilted/faded), ≥ 15 produce a green or amber parse; zero crashes; close never blocked.
 
 ### Phase C — Vision fallback (2–3 days)
 
@@ -144,7 +174,7 @@ All extracted integers validated: non-negative, ≤ reasonable shop-day ceiling 
 
 ### Phase D — Review workflow (2 days)
 
-- Owner-facing list of review-pending receipt photos. Confirm/reject extracted totals. Rejection writes an audit note, does not alter books.
+- Owner-facing list of review-pending report photos. Confirm/reject extracted totals. Rejection writes an audit note, does not alter books.
 - Acceptance: owner can clear the queue; rejected parses never touch ledger totals.
 
 ### Phase E — Hardening (ongoing)
@@ -154,7 +184,7 @@ All extracted integers validated: non-negative, ≤ reasonable shop-day ceiling 
 
 ## 10. Security and sync
 
-- Receipt photos are **shop-scoped** like everything else. Attendants capture; owners review. PIN checks on review actions follow existing owner-only patterns.
+- Report photos are **shop-scoped** like everything else. Attendants capture; owners review. PIN checks on review actions follow existing owner-only patterns.
 - Photos are **not** part of the till JSON backup by default (size). Store metadata in backup; images sync opportunistically like device tokens — best-effort, non-blocking.
 - OCR runs **locally first**. The Vision fallback is the only path that transmits images off-device. Disclose in privacy policy.
 - No OCR output is writable through normal device mutation sync. Review confirmations are owner-PIN-gated cloud writes, same pattern as Step 16 purchase postings.
@@ -162,15 +192,16 @@ All extracted integers validated: non-negative, ≤ reasonable shop-day ceiling 
 ## 11. What this is not
 
 - Not expense OCR (supplier invoices come later — different parser, different trust model).
-- Not a replacement for physical cash counting. The attendant still counts. OCR verifies the *system's* story, not the *cash's* weight.
+- Not a replacement for physical cash counting. The attendant still counts. OCR checks the printed sales figures against the ledger; the cash count checks the cash in the drawer against expected cash.
 - Not automatic fraud detection. It makes discrepancies visible; the owner decides what they mean.
-- Not in v1 scope per DOMAIN.md's "automation is not AI" line — but it is the thinnest possible AI: a camera reading paper the till already printed. The judgment stays human.
+- Not in v1 scope per DOMAIN.md's "automation is not AI" line — but it is the thinnest possible AI: a camera reading a report the shop printed. The judgment stays human.
+- Not a numbered step, and not authorized. It does not move ahead of Step 51 or any other item in the sequential plan.
 
 ## 12. Success metric
 
 Over 30 consecutive real shop days at one pilot duuka:
 
-- ≥ 80% of closes have a captured receipt photo.
+- ≥ 80% of closes have a captured photo of the printed Sales report.
 - ≥ 60% of captured photos parse green (auto-compared, no review needed).
 - Zero shift closes blocked by the OCR layer.
 - At least one documented case where OCR mismatch caught a ledger error or okulya event the variance number alone did not surface.
@@ -179,4 +210,4 @@ Over 30 consecutive real shop days at one pilot duuka:
 
 ## Agent instructions
 
-If you are picking up this file: do **not** implement. Produce your own implementation plan from Phase A, with file-level estimates mapped to the existing repo structure (check `LOCKED_PLAN.md` and `DOMAIN.md` for phase numbering and entity names — use those names, do not invent parallels). Flag any conflict with Steps 01–16 before writing code. Ask the owner to authorize Phase A before starting.
+If you are picking up this file: do **not** implement. It is a later plan, not an authorized step, and it is not Step 17. Do not add it to the sequential order in `IMPLEMENTATION_PLAN.md` or `LOCKED_PLAN.md`. If the owner later authorizes it, produce your own implementation plan from Phase A, with file-level estimates mapped to the existing repo structure (check `LOCKED_PLAN.md` and `DOMAIN.md` for phase numbering and entity names — use those names, do not invent parallels). Flag any conflict with the existing steps before writing code. Ask the owner to authorize Phase A before starting.
