@@ -1,9 +1,9 @@
-# Later plan — OCR verification of a printed sales report at shift close
+# Later plan — OCR verification of a printed sales summary at shift close
 
 **Status:** Plan only. Not authorized for implementation until owner signs off.
 **Placement:** This is a later idea, outside the sequential plan. It is not a numbered step. Step 17 in `LOCKED_PLAN.md` and `IMPLEMENTATION_PLAN.md` is sale pricing, verified deployed at 22d1d4c. The current authorized work is Step 51, the tenant-data AI assistant (D129). This file does not change that order and does not authorize any work.
-**Depends on:** The existing shift close, the `Tender` records, offline sync, and the printable Sales report (Step 41.01). Step 16 purchasing is cloud-only; this plan's offline path must not depend on it.
-**Inspiration:** Allan Tumuhimbise's Scan & Keep (Mea Global Inc) — OCR on till slips to recover where money went. KAN adapts it: at close, the till photographs a printed sales report for the shift's period and checks it against the ledger.
+**Depends on:** The existing shift close, the `Tender` records, offline sync, the local till data, and the till JSON backup. Step 16 purchasing is cloud-only; this plan's offline path must not depend on it.
+**Inspiration:** Allan Tumuhimbise's Scan & Keep (Mea Global Inc) — OCR on till slips to recover where money went. KAN adapts it: at close, the attendant prints and photographs a separate sales printout for the shift being closed, and KAN checks it against the ledger.
 
 ---
 
@@ -15,7 +15,7 @@ That works only if the ledger is honest. **Okulya** — staff eating stock, void
 
 This is a **zero-trust audit at the physical-digital boundary**. It does not replace the ledger. It verifies it.
 
-A single sale receipt cannot do this job. Kan receipts are per sale, and DOMAIN.md says an on-screen receipt is optional and printing is not required. The document to photograph is a printed **Sales report** (see §4).
+A single sale receipt cannot do this job. Kan receipts are per sale, and DOMAIN.md says an on-screen receipt is optional and printing is not required. The document to photograph is a proposed separate **shift sales printout** (see §4). That printout does not exist yet and is part of this later, unauthorized plan.
 
 ## 2. Design principles (from DOMAIN.md)
 
@@ -49,14 +49,27 @@ A single sale receipt cannot do this job. Kan receipts are per sale, and DOMAIN.
 
 ## 4. Where it plugs into the existing flow
 
-### The document to photograph
+### Current reports
 
 - **Sales report (Step 41.01)** exists and has a Print button. For the selected Uganda business dates it shows gross sales, returns, net sales, completed sales, and a payment-method table (cash, MTN MoMo, Airtel Money, credit) for completed sales before returns. Screen, CSV and print use the same figures (D102).
-- It is filtered by **Uganda business date, not by shift**. Sales belong to a shift (`Sale.shift_id`), but the Sales report has no shift filter. If one shift covers the whole business day, the day's report matches that shift. If a day has more than one shift, the day's printed report covers all of them, and the ledger side must use the same dates.
+- It is filtered by **Uganda business date, not by shift**. Sales belong to a shift (`Sale.shift_id`), but the Sales report has no shift filter. If one shift covers the whole business day, the day's report matches that shift. If a day has more than one shift, the day's printed report covers all of them, and the ledger side must use the same dates. This plan does not change that report.
+- Only owners and managers have `view_reports` (`src/lib/platform/access.ts`). Staff and attendants do not, and `ReportsPanel.tsx` requires `view_reports`, so attendants cannot open the Sales report.
+- The Sales report also shows a **Profit estimate** card. It prints through the browser's print dialog, so the printed report includes estimated profit.
+
 - **Till close report (Step 43.05)** is per shift, but it shows only opened, closed, opening float, expected cash, counted cash and variance. It has no sales totals or payment split, and no print control was found on that page. It is not the document for the OCR sales comparison.
 - The scheduled daily sales report (Step 44) covers the previous completed Uganda business day and offers a CSV download. No print control was found there.
 
-A shop with no printer cannot produce the paper. The photo step is skippable, so close still works.
+### Proposed document to photograph: separate shift sales printout (later, not authorized)
+
+This printout **does not exist today**. If the owner later authorizes this plan, add a separate **"Print shift sales"** action to the shift close screen. Every person closing a shift, including an attendant, uses this printout for the OCR check.
+
+- **Scope:** the printout covers **only the shift being closed**, not the whole business day. Use completed sales in the same shop with `Sale.shift_id` equal to that shift. This fits the close flow: the close screen already shows figures for the current shift, and each shift is checked on its own even when a shop has several shifts in one day or a shift crosses midnight.
+- The existing Sales report stays filtered by Uganda business date. Do not compare a shift sales printout with a whole day's Sales report unless that day and that shift contain exactly the same sales.
+- **Access:** an attendant may print only the shift they are allowed to close under the existing rule (their own open shift in their shop). Do **not** grant attendants `view_reports` or access to the existing Sales report, its CSV export, or other shifts' figures.
+- **Contents, limited to:** the title "Shift sales", shop name, shift ID, Uganda calendar date, shift opening time and print time, number of completed sales, **gross sales**, and a total for each payment method: **Cash, MTN MoMo, Airtel Money, Credit**. Gross sales is the sum of completed sales before returns, excluding voided sales. Each payment-method total is the sum of `Tender.amount` for those same sales. Print zero for a payment method with no sales.
+- **Excluded:** profit estimate, costs, margins, expenses, owner draws, and any other owner-only figures. Prepare the attendant printout from a fixed list of permitted fields, so restricted figures are not sent to the attendant's print view. Printing must print this separate document only, not an excerpt of the Sales report screen.
+- Returns are left off this printout. The return records in stock movements do not have a direct shift ID, and the gross sales and payment-method totals above still reconcile to each other for the shift.
+- Generate it from local till data so it can be prepared offline. Owners who use the existing Sales report keep their current access.
 
 ### Current close (DOMAIN.md § Evening)
 
@@ -70,12 +83,14 @@ A shop with no printer cannot produce the paper. The photo step is skippable, so
 
 1. System shows expected cash. *(unchanged)*
 2. Attendant counts, enters counted amount. *(unchanged)*
-3. **New:** Prompt — "Photograph the printed Sales report for this shift's day." Camera opens, attendant snaps the printed report (or skips).
-4. System runs Tesseract locally. Extracts: the report's date or date range, gross sales, returns, net sales, and the payment-method totals if printed.
+3. **New:** The attendant selects **"Print shift sales"**, then sees the prompt — "Photograph the printed sales for this shift." Camera opens, attendant snaps the shift sales printout (or skips printing and the photo).
+4. System runs Tesseract locally. Extracts: the printout's shop (if readable), shift ID, date, gross sales, and the payment-method totals.
 5. If confidence < threshold → auto-escalate to Google Vision (if online) or mark "low confidence, review."
-6. System compares the OCR sales totals with the ledger's sales totals for the same period, and each payment-method total with the matching tender total. Mismatch → flagged, not blocking.
+6. System checks that the printout belongs to the shift being closed, then compares the OCR gross sales with the ledger's gross sales **for that shift**, and each payment-method total with the matching tender total **for that shift**. Mismatch → flagged, not blocking.
 7. Variance is shown as before (counted cash vs expected cash). Separately, an OCR cross-check line reads: "Printed gross sales UGX X vs ledger gross sales UGX Y — match / mismatch," with the same for each payment method.
 8. Shift ends. Photo stored (local + optional cloud) linked to the Shift record.
+
+A shop with no printer cannot produce the paper.
 
 **Non-negotiable:** Step 3 is skippable. A duuka with no printer, a dead phone battery, or a hostile attendant must still close. The OCR layer is advisory evidence, not a gate.
 
@@ -96,9 +111,11 @@ ReportPhoto
   id, shop_id, shift_id, user_id,
   created_at,
   image_url (local path or object URL),
+  document_type (shift_sales_printout | sales_report),
   ocr_engine (tesseract|vision|none),
   ocr_raw_text (text),
   ocr_confidence (integer 0-100, nullable),
+  extracted_shift_id (text, nullable),
   extracted_period_from (Uganda date, nullable),
   extracted_period_to (Uganda date, nullable),
   extracted_gross_sales_ugx (integer, nullable),
@@ -116,12 +133,14 @@ Shift (existing) gains optional:
   report_photo_id (nullable FK)
 ```
 
+Add a separate shop-scoped `ReportPhotoImage` record for the actual image content: `id`, `shop_id`, `report_photo_id`, `mime_type`, `image_data` (the stored image bytes). A local path or temporary object URL alone is not enough to restore a photo.
+
 The comparison is like-for-like and derived at read time:
 
-- Printed gross sales vs the ledger's gross sales for the same period.
-- Printed returns and net sales vs the ledger's returns and net sales for the same period.
-- Each printed payment-method total vs the matching tender total (cash, MTN MoMo, Airtel Money, credit) for completed sales in the same period.
-- The period is the Uganda business date or date range printed on the report. When the shift is the only shift on that date, this is the shift's sales. When a date has several shifts, compare against all sales on those dates, not one shift.
+- **Shift sales printout (default):** printed gross sales vs the ledger's gross sales for completed sales of the same shop and the same shift (`Sale.shift_id`), before returns.
+- Each printed payment-method total vs the matching tender total (cash, MTN MoMo, Airtel Money, credit) for those same completed sales.
+- If the extracted shift ID differs from the linked shift, flag the photo for review. If the shift ID cannot be read, the owner must confirm the shift before the cross-check counts as clean.
+- **Optional owner alternative:** an owner or manager may photograph the existing printed Sales report. In that case only, compare gross sales, returns and net sales with the corresponding ledger figures, and payment methods with the matching tenders, for the Uganda business date or date range printed on the report. When a date has several shifts, compare against all sales on those dates, not one shift.
 
 Do **not** compare against `Shift.expected_cash`. Expected cash is opening float + cash sales + cash deni collections − cash draws − cash expenses − change already accounted. It leaves out mobile money and deni sales, so it would disagree with a sales total even when the shift balances. Expected cash stays the comparison for the counted cash (variance), which is unchanged.
 
@@ -143,10 +162,11 @@ Implement as a pure function chain in the till's client code (OpenCV.js or a min
 
 Tesseract returns flat text. The parser is KAN-specific regex + heuristics, not a generic NLP model:
 
-- **Date / period:** match `DD/MM/YYYY`, `DD-MM-YYYY`, `YYYY-MM-DD`, or Uganda-format day-first patterns, including the Sales report's "From" and "To" Uganda dates. Cross-check against the shift's `opened_at` / `closed_at` (Uganda calendar day).
-- **Sales totals:** read the labelled `Gross sales`, `Returns` and `Net sales` figures. If a label is missing or two candidates conflict, flag amber rather than guessing.
-- **Payment split:** read the payment-method table (`Cash`, `MTN MoMo`, `Airtel Money`, `Credit`). Compare each against the matching `Tender` totals for completed sales in the same period.
-- **Item lines:** optional. The Sales report lists top products with quantity and revenue. Useful later for cross-checking `SaleLine` counts, not required for the money audit.
+- **Shift:** read the shift ID on the shift sales printout and cross-check it against the shift linked to the photo.
+- **Date / period:** match `DD/MM/YYYY`, `DD-MM-YYYY`, `YYYY-MM-DD`, or Uganda-format day-first patterns. Cross-check against the shift's `opened_at` / `closed_at` (Uganda calendar day). For an owner's optional Sales report photo, read that report's date or date range.
+- **Sales totals:** read the labelled `Gross sales` figure. For an owner's optional Sales report photo, also read `Returns` and `Net sales`. If a label is missing or two candidates conflict, flag amber rather than guessing.
+- **Payment split:** read the payment-method table (`Cash`, `MTN MoMo`, `Airtel Money`, `Credit`). Compare each against the matching `Tender` totals for completed sales in the same shift (or, for the owner alternative, the same report dates).
+- **Item lines:** not part of the proposed shift sales printout, and not required for the money audit.
 
 All extracted integers validated: non-negative, ≤ reasonable shop-day ceiling (configurable, default 50,000,000 UGX). Out-of-range → red flag, no auto-compare.
 
@@ -156,15 +176,15 @@ These phases are only a proposal for if and when the owner authorizes this later
 
 ### Phase A — Capture only (1–2 days)
 
-- Add "Photograph the printed Sales report" prompt to close UI. Store image locally, link to Shift.
+- Add the separate shift sales printout and "Photograph the printed sales for this shift" prompt to close UI. Store the actual image and its details locally, link to Shift. Add both to backup and restore as described in §10.
 - No OCR yet. Proves the workflow and UI don't break close.
-- Acceptance: close with photo, close without photo, offline close with photo, photo survives backup/restore.
+- Acceptance: an attendant can print and photograph the printout for their own shift, online and offline; the printout contains only that shift's permitted sales figures and no profit or other owner-only figures; the attendant still cannot open the existing Sales report. Close with photo, close without photo, and offline close with photo all work. After backup and restore, including on a different device while offline, the image and all its details are restored and still linked to the same shift.
 
 ### Phase B — Tesseract in browser (3–5 days)
 
 - Bundle tesseract.js + English/Swahili trained data. Run preprocessing + OCR client-side on captured photo.
-- Parser extracts period, sales totals and payment-method totals. Display comparison lines on close screen.
-- Acceptance: on 20 real printed Sales report photos (mix of clean/tilted/faded), ≥ 15 produce a green or amber parse; zero crashes; close never blocked.
+- Parser extracts shift ID, date, sales totals and payment-method totals. Display comparison lines on close screen.
+- Acceptance: on 20 real shift sales printout photos (mix of clean/tilted/faded), ≥ 15 produce a green or amber parse; zero crashes; close never blocked.
 
 ### Phase C — Vision fallback (2–3 days)
 
@@ -185,7 +205,11 @@ These phases are only a proposal for if and when the owner authorizes this later
 ## 10. Security and sync
 
 - Report photos are **shop-scoped** like everything else. Attendants capture; owners review. PIN checks on review actions follow existing owner-only patterns.
-- Photos are **not** part of the till JSON backup by default (size). Store metadata in backup; images sync opportunistically like device tokens — best-effort, non-blocking.
+- Backup and restore keep **both the actual photo images and their details** by default, including photos that have not synced. The till JSON backup must include the image content itself (for example, as base64 or a data URL), every `ReportPhoto` detail, and the links to the shop and shift. This supports the Phase A acceptance requirement.
+- Images make backups larger. Compress stored photos enough to limit size while keeping the printed figures readable; do not drop images to save space. If any image is missing or cannot be read when exporting, do not report the backup as complete: tell the user which photos could not be backed up.
+- Restore validates the images, their details and their shop and shift links before replacing existing books, and restores them together in the same restore transaction. Rebuilt local display URLs come from the restored image content. Restoring does not require internet or a cloud copy. Older backups made before this feature, which contain no report photos, must still restore.
+- Restored backups keep the same shop restrictions as the original photos. Restored OCR output remains comparison evidence and never changes ledger totals.
+- Cloud sync of images remains optional and best-effort. It does not replace including images in the backup.
 - OCR runs **locally first**. The Vision fallback is the only path that transmits images off-device. Disclose in privacy policy.
 - No OCR output is writable through normal device mutation sync. Review confirmations are owner-PIN-gated cloud writes, same pattern as Step 16 purchase postings.
 
@@ -194,14 +218,15 @@ These phases are only a proposal for if and when the owner authorizes this later
 - Not expense OCR (supplier invoices come later — different parser, different trust model).
 - Not a replacement for physical cash counting. The attendant still counts. OCR checks the printed sales figures against the ledger; the cash count checks the cash in the drawer against expected cash.
 - Not automatic fraud detection. It makes discrepancies visible; the owner decides what they mean.
-- Not in v1 scope per DOMAIN.md's "automation is not AI" line — but it is the thinnest possible AI: a camera reading a report the shop printed. The judgment stays human.
+- Not in v1 scope per DOMAIN.md's "automation is not AI" line — but it is the thinnest possible AI: a camera reading a shift sales printout the shop printed. The judgment stays human.
+- Not a change to attendants' report permissions. Attendants still cannot open the existing Sales report.
 - Not a numbered step, and not authorized. It does not move ahead of Step 51 or any other item in the sequential plan.
 
 ## 12. Success metric
 
 Over 30 consecutive real shop days at one pilot duuka:
 
-- ≥ 80% of closes have a captured photo of the printed Sales report.
+- ≥ 80% of closes have a captured photo of the shift sales printout.
 - ≥ 60% of captured photos parse green (auto-compared, no review needed).
 - Zero shift closes blocked by the OCR layer.
 - At least one documented case where OCR mismatch caught a ledger error or okulya event the variance number alone did not surface.
